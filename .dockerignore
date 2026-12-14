@@ -1,0 +1,20 @@
+# Keep the build context small and keep secrets and local state out
+# of the image. Keys reach the container through environment
+# variables at run time only, never through the build context.
+.git
+**/node_modules
+**/dist
+**/data
+data
+.env
+.env.*
+**/.env
+**/.env.*
+*.log
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.tsbuildinfo
+web/screenshots
+service/test

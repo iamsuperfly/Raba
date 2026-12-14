@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" role="img" aria-label="Raba">
+  <title>Raba</title>
+  <rect width="1000" height="1000" fill="#fcebca"/>
+  <circle cx="500" cy="501" r="333" fill="#00613c"/>
+  <!-- cream R: bowl counter, stem and leg cut through the green disc -->
+  <path d="M377 307 H570 A115 125 0 0 1 545 550 L377 340 Z" fill="#fcebca"/>
+  <rect x="150" y="307" width="227" height="15" fill="#fcebca"/>
+  <rect x="362" y="307" width="15" height="545" fill="#fcebca"/>
+  <path d="M537 545 L709 775" stroke="#fcebca" stroke-width="15"/>
+</svg>

@@ -1,0 +1,930 @@
+// Raba payday rules. This module is pure domain logic: the clock and the
+// payment rail are injected, so every rule can be tested without a node,
+// a network, or waiting for real time.
+//
+// Plain rules enforced here:
+// - A group holds 1 to 100 people, each paid a set amount per period.
+// - Anyone can run payday once a period is due and earn the runner tip.
+// - Each person is paid exactly once per period, in stored order.
+//   Missed periods are paid oldest first, one period per run call.
+// - The period counter advances before any payment is attempted, so a
+//   second run for the same period is refused.
+// - If paying one person fails, that share is held for that person to
+//   claim later. Everyone else is still paid. Only that person can claim.
+// - If the runner tip fails after people are paid, the tip is held for
+//   the runner to claim. People are never paid twice to fix a tip.
+// - Money owed for a started period cannot be withdrawn. Only free
+//   balance can. Owed is unpaid started periods times (period total plus
+//   tip), plus everything held. Free is balance minus owed, floor zero.
+//   Runway is free divided by (period total plus tip), zero after close.
+// - People can be added, changed or removed only when no started period
+//   is unpaid. The last person cannot be removed. No duplicates, no zero
+//   amounts. A CKB address can belong to one person in a group. A Fiber
+//   node pubkey is a receiving endpoint, not a person, so one node may
+//   receive for several named people (the hosted demo crew node does),
+//   but the same name on the same node twice is a duplicate.
+// - Closing stops future periods. Started paydays still run.
+// - Employer handover is two steps: current starts, new accepts, and the
+//   current employer can cancel before the new one accepts.
+// - Anyone can fund a group. Only the employer withdraws free balance.
+import { randomUUID } from "node:crypto";
+import type { PaymentRail, PayTarget } from "./rail.ts";
+import type { Store } from "./store.ts";
+import {
+  DomainError,
+  MAX_PEOPLE,
+  MAX_PERIOD_SECONDS,
+  MAX_RUNNER_TIP_BASE_UNITS,
+  MIN_PERIOD_SECONDS,
+  type Group,
+  type LedgerEntry,
+  type LedgerKind,
+  type Payslip,
+  type Person,
+  type RunRecord,
+  type State,
+} from "./types.ts";
+
+export interface PersonInput {
+  name: string;
+  payeeLabel?: string;
+  payeeNodePubkey?: string;
+  ckbAddress?: string;
+  invoice?: string;
+  amountBaseUnits: bigint;
+}
+
+export interface CreateGroupInput {
+  name?: string;
+  employer: string;
+  people: PersonInput[];
+  periodSeconds: number;
+  firstPaydayAt: number;
+  runnerTipBaseUnits: bigint;
+}
+
+export interface GroupView {
+  group: Group;
+  periodTotalBaseUnits: bigint;
+  startedPeriods: number;
+  unpaidStartedPeriods: number;
+  totalHeldBaseUnits: bigint;
+  owedBaseUnits: bigint;
+  freeBaseUnits: bigint;
+  runwayPeriods: bigint;
+  nextPaydayAt: number | undefined;
+}
+
+export interface RunResult {
+  run: RunRecord;
+  payslips: Payslip[];
+  view: GroupView;
+}
+
+export interface ProofData {
+  view: GroupView;
+  totals: {
+    fundedBaseUnits: bigint;
+    withdrawnBaseUnits: bigint;
+    paidToPeopleBaseUnits: bigint;
+    claimedBaseUnits: bigint;
+    heldBaseUnits: bigint;
+    tipsPaidBaseUnits: bigint;
+    tipsHeldBaseUnits: bigint;
+  };
+  runs: (RunRecord & { ours: boolean })[];
+  payslips: Payslip[];
+  ledger: LedgerEntry[];
+}
+
+function clean(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function requireText(value: string | undefined, message: string): string {
+  const cleaned = clean(value);
+  if (!cleaned) throw new DomainError(message);
+  return cleaned;
+}
+
+export class RabaService {
+  private state: State;
+  private rail: PaymentRail;
+  private store: Store;
+  private clock: () => number;
+  private locks = new Map<string, Promise<unknown>>();
+
+  constructor(options: {
+    rail: PaymentRail;
+    store: Store;
+    clock?: () => number;
+  }) {
+    this.rail = options.rail;
+    this.store = options.store;
+    this.clock = options.clock ?? (() => Date.now());
+    this.state = this.store.load();
+  }
+
+  // One queue per group. Run payday, claim, withdraw and schedule changes
+  // for the same group never overlap, so a double click or two callers at
+  // once cannot pay a period twice.
+  private withLock<T>(groupId: string, work: () => Promise<T>): Promise<T> {
+    const prior = this.locks.get(groupId) ?? Promise.resolve();
+    const next = prior.then(work, work);
+    this.locks.set(
+      groupId,
+      next.catch(() => undefined),
+    );
+    return next;
+  }
+
+  private save(): void {
+    this.store.save(this.state);
+  }
+
+  private findGroup(groupId: string): Group {
+    const group = this.state.groups.find((item) => item.id === groupId);
+    if (!group) throw new DomainError("That payday group was not found.", 404);
+    return group;
+  }
+
+  private requireEmployer(group: Group, employer: string | undefined): void {
+    if (!employer || employer.trim() !== group.employer) {
+      throw new DomainError("Only the employer can do that.", 403);
+    }
+  }
+
+  private ledger(
+    group: Group,
+    kind: LedgerKind,
+    amountBaseUnits: bigint,
+    counterparty: string,
+    note: string,
+    extra: Partial<LedgerEntry> = {},
+  ): void {
+    this.state.ledger.push({
+      id: randomUUID(),
+      groupId: group.id,
+      kind,
+      amountBaseUnits,
+      counterparty,
+      timestamp: this.clock(),
+      note,
+      ...extra,
+    });
+  }
+
+  // ---- schedule maths ----
+
+  startedPeriods(group: Group, now = this.clock()): number {
+    let started: number;
+    if (now < group.firstPaydayAt) {
+      started = 0;
+    } else {
+      started =
+        Math.floor((now - group.firstPaydayAt) / (group.periodSeconds * 1000)) +
+        1;
+    }
+    if (group.closed && group.maxPeriods !== undefined) {
+      started = Math.min(started, group.maxPeriods);
+    }
+    return started;
+  }
+
+  periodTotal(group: Group): bigint {
+    return group.people.reduce(
+      (sum, person) => sum + person.amountBaseUnits,
+      0n,
+    );
+  }
+
+  totalHeld(groupId: string): bigint {
+    return this.state.payslips
+      .filter((slip) => slip.groupId === groupId && slip.status === "held")
+      .reduce((sum, slip) => sum + slip.amountBaseUnits, 0n);
+  }
+
+  view(group: Group, now = this.clock()): GroupView {
+    const periodTotalBaseUnits = this.periodTotal(group);
+    const startedPeriods = this.startedPeriods(group, now);
+    const unpaidStartedPeriods = Math.max(
+      0,
+      startedPeriods - group.processedPeriods,
+    );
+    const totalHeldBaseUnits = this.totalHeld(group.id);
+    const owedBaseUnits =
+      BigInt(unpaidStartedPeriods) *
+        (periodTotalBaseUnits + group.runnerTipBaseUnits) +
+      totalHeldBaseUnits;
+    const freeBaseUnits =
+      group.balanceBaseUnits > owedBaseUnits
+        ? group.balanceBaseUnits - owedBaseUnits
+        : 0n;
+    const perPeriod = periodTotalBaseUnits + group.runnerTipBaseUnits;
+    const runwayPeriods =
+      group.closed || perPeriod === 0n ? 0n : freeBaseUnits / perPeriod;
+    const nextPaydayAt = group.closed
+      ? undefined
+      : group.firstPaydayAt +
+        Math.max(startedPeriods, group.processedPeriods) *
+          group.periodSeconds *
+          1000;
+    return {
+      group,
+      periodTotalBaseUnits,
+      startedPeriods,
+      unpaidStartedPeriods,
+      totalHeldBaseUnits,
+      owedBaseUnits,
+      freeBaseUnits,
+      runwayPeriods,
+      nextPaydayAt,
+    };
+  }
+
+  // ---- validation ----
+
+  private validatePersonInput(input: PersonInput): Person {
+    const name = requireText(input.name, "Each person needs a name.");
+    const payeeNodePubkey = clean(input.payeeNodePubkey);
+    const ckbAddress = clean(input.ckbAddress);
+    const invoice = clean(input.invoice);
+    if (!payeeNodePubkey && !ckbAddress && !invoice) {
+      throw new DomainError(
+        `Add a Fiber node address or a CKB testnet address for ${name}.`,
+      );
+    }
+    if (typeof input.amountBaseUnits !== "bigint" || input.amountBaseUnits <= 0n) {
+      throw new DomainError(`The amount for ${name} must be more than zero.`);
+    }
+    return {
+      id: randomUUID(),
+      name,
+      payeeLabel: clean(input.payeeLabel) ?? name,
+      payeeNodePubkey,
+      ckbAddress,
+      invoice,
+      amountBaseUnits: input.amountBaseUnits,
+    };
+  }
+
+  private checkDuplicates(people: Person[]): void {
+    const seen = new Map<string, string>();
+    for (const person of people) {
+      const identities = [
+        person.payeeNodePubkey
+          ? `pubkey:${person.payeeNodePubkey.toLowerCase()}:${person.name.toLowerCase()}`
+          : "",
+        person.ckbAddress ? `ckb:${person.ckbAddress.toLowerCase()}` : "",
+      ].filter(Boolean);
+      for (const identity of identities) {
+        const other = seen.get(identity);
+        if (other) {
+          throw new DomainError(
+            `${person.name} is already in this group as ${other}. Each person can be added once.`,
+          );
+        }
+        seen.set(identity, person.name);
+      }
+    }
+  }
+
+  private validateSchedule(input: CreateGroupInput): void {
+    if (!Array.isArray(input.people) || input.people.length === 0) {
+      throw new DomainError("Add at least one person to the group.");
+    }
+    if (input.people.length > MAX_PEOPLE) {
+      throw new DomainError(
+        `A group can hold at most ${MAX_PEOPLE} people.`,
+      );
+    }
+    if (
+      !Number.isInteger(input.periodSeconds) ||
+      input.periodSeconds < MIN_PERIOD_SECONDS
+    ) {
+      throw new DomainError("Payday must be at least 60 seconds apart.");
+    }
+    if (input.periodSeconds > MAX_PERIOD_SECONDS) {
+      throw new DomainError("Payday can be at most 366 days apart.");
+    }
+    if (!Number.isFinite(input.firstPaydayAt) || input.firstPaydayAt <= 0) {
+      throw new DomainError("Set a first payday time.");
+    }
+    if (
+      typeof input.runnerTipBaseUnits !== "bigint" ||
+      input.runnerTipBaseUnits < 0n
+    ) {
+      throw new DomainError("The runner tip cannot be below zero.");
+    }
+    if (input.runnerTipBaseUnits > MAX_RUNNER_TIP_BASE_UNITS) {
+      throw new DomainError("The runner tip can be at most 10 RUSD.");
+    }
+  }
+
+  // ---- groups ----
+
+  createGroup(input: CreateGroupInput): GroupView {
+    const employer = requireText(
+      input.employer,
+      "Add the employer wallet address.",
+    );
+    this.validateSchedule(input);
+    const people = input.people.map((person) =>
+      this.validatePersonInput(person),
+    );
+    this.checkDuplicates(people);
+    const group: Group = {
+      id: randomUUID(),
+      name: clean(input.name) ?? "Payday group",
+      employer,
+      people,
+      periodSeconds: input.periodSeconds,
+      firstPaydayAt: input.firstPaydayAt,
+      runnerTipBaseUnits: input.runnerTipBaseUnits,
+      balanceBaseUnits: 0n,
+      processedPeriods: 0,
+      closed: false,
+      createdAt: this.clock(),
+    };
+    this.state.groups.push(group);
+    this.save();
+    return this.view(group);
+  }
+
+  getGroup(groupId: string): GroupView {
+    return this.view(this.findGroup(groupId));
+  }
+
+  listGroups(): GroupView[] {
+    return this.state.groups.map((group) => this.view(group));
+  }
+
+  // Anyone can fund. This credits the group balance. In this demo build
+  // the funding payment itself happens outside the service (the funder
+  // pays the service wallet on Fiber), and this call records the credit.
+  // A production build must match the credit to a settled incoming
+  // payment before it counts. See README.md.
+  async fund(
+    groupId: string,
+    from: string,
+    amountBaseUnits: bigint,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      const funder = requireText(from, "Add who is funding this group.");
+      if (typeof amountBaseUnits !== "bigint" || amountBaseUnits <= 0n) {
+        throw new DomainError("The funding amount must be more than zero.");
+      }
+      group.balanceBaseUnits += amountBaseUnits;
+      this.ledger(group, "fund", amountBaseUnits, funder, "Group funded.");
+      this.save();
+      return this.view(group);
+    });
+  }
+
+  async withdraw(
+    groupId: string,
+    employer: string,
+    amountBaseUnits: bigint,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      if (typeof amountBaseUnits !== "bigint" || amountBaseUnits <= 0n) {
+        throw new DomainError("The withdrawal amount must be more than zero.");
+      }
+      const view = this.view(group);
+      if (amountBaseUnits > view.freeBaseUnits) {
+        throw new DomainError(
+          "That is more than the free balance. Money owed for a started payday, and held shares, cannot be withdrawn.",
+          409,
+        );
+      }
+      const result = await this.safePay({
+        to: targetForAddress(group.employer),
+        amountBaseUnits,
+        description: `Raba withdrawal from ${group.name}`,
+        idempotencyKey: `withdraw:${group.id}:${randomUUID()}`,
+      });
+      if (!result.ok) {
+        throw new DomainError(
+          `The withdrawal could not be sent. ${result.reason}`,
+          409,
+        );
+      }
+      group.balanceBaseUnits -= amountBaseUnits;
+      this.ledger(
+        group,
+        "withdraw",
+        amountBaseUnits,
+        group.employer,
+        "Free balance withdrawn by the employer.",
+        { paymentHash: result.paymentHash },
+      );
+      this.save();
+      return this.view(group);
+    });
+  }
+
+  // ---- people ----
+
+  private requireScheduleOpen(group: Group): void {
+    if (group.closed) {
+      throw new DomainError(
+        "This group is closed, so its people cannot be changed.",
+        409,
+      );
+    }
+    if (this.view(group).unpaidStartedPeriods > 0) {
+      throw new DomainError(
+        "A payday has started and is not paid yet. Run payday first, then change people.",
+        409,
+      );
+    }
+  }
+
+  async addPerson(
+    groupId: string,
+    employer: string,
+    input: PersonInput,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      this.requireScheduleOpen(group);
+      if (group.people.length >= MAX_PEOPLE) {
+        throw new DomainError(`A group can hold at most ${MAX_PEOPLE} people.`);
+      }
+      const person = this.validatePersonInput(input);
+      this.checkDuplicates([...group.people, person]);
+      group.people.push(person);
+      this.save();
+      return this.view(group);
+    });
+  }
+
+  async updatePerson(
+    groupId: string,
+    employer: string,
+    personId: string,
+    patch: Partial<PersonInput>,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      this.requireScheduleOpen(group);
+      const index = group.people.findIndex((person) => person.id === personId);
+      const existing = group.people[index];
+      if (!existing) throw new DomainError("That person was not found.", 404);
+      const updated = this.validatePersonInput({
+        name: patch.name ?? existing.name,
+        payeeLabel: patch.payeeLabel ?? existing.payeeLabel,
+        payeeNodePubkey: patch.payeeNodePubkey ?? existing.payeeNodePubkey,
+        ckbAddress: patch.ckbAddress ?? existing.ckbAddress,
+        invoice: patch.invoice ?? existing.invoice,
+        amountBaseUnits: patch.amountBaseUnits ?? existing.amountBaseUnits,
+      });
+      updated.id = existing.id;
+      const next = [...group.people];
+      next[index] = updated;
+      this.checkDuplicates(next);
+      group.people = next;
+      this.save();
+      return this.view(group);
+    });
+  }
+
+  async removePerson(
+    groupId: string,
+    employer: string,
+    personId: string,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      this.requireScheduleOpen(group);
+      if (group.people.length <= 1) {
+        throw new DomainError("The last person in a group cannot be removed.");
+      }
+      const index = group.people.findIndex((person) => person.id === personId);
+      if (index < 0) throw new DomainError("That person was not found.", 404);
+      group.people.splice(index, 1);
+      this.save();
+      return this.view(group);
+    });
+  }
+
+  // ---- close and handover ----
+
+  async close(groupId: string, employer: string): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      if (!group.closed) {
+        group.maxPeriods = this.startedPeriods(group);
+        group.closed = true;
+        group.closedAt = this.clock();
+        this.save();
+      }
+      return this.view(group);
+    });
+  }
+
+  async startHandover(
+    groupId: string,
+    employer: string,
+    newEmployer: string,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      const next = requireText(
+        newEmployer,
+        "Add the new employer wallet address.",
+      );
+      if (next === group.employer) {
+        throw new DomainError("That is already the employer.");
+      }
+      if (group.pendingEmployer) {
+        throw new DomainError(
+          "A handover is already waiting. Cancel it before starting another.",
+          409,
+        );
+      }
+      group.pendingEmployer = next;
+      this.save();
+      return this.view(group);
+    });
+  }
+
+  async cancelHandover(
+    groupId: string,
+    employer: string,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      if (!group.pendingEmployer) {
+        throw new DomainError("There is no handover waiting to cancel.", 409);
+      }
+      group.pendingEmployer = undefined;
+      this.save();
+      return this.view(group);
+    });
+  }
+
+  async acceptHandover(
+    groupId: string,
+    newEmployer: string,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      if (!group.pendingEmployer) {
+        throw new DomainError("There is no handover waiting to accept.", 409);
+      }
+      if (!newEmployer || newEmployer.trim() !== group.pendingEmployer) {
+        throw new DomainError(
+          "Only the new employer named in the handover can accept it.",
+          403,
+        );
+      }
+      group.employer = group.pendingEmployer;
+      group.pendingEmployer = undefined;
+      this.save();
+      return this.view(group);
+    });
+  }
+
+  // ---- payday ----
+
+  // A rail that throws is treated the same as a rail that says no: the
+  // share is held, never lost and never paid twice.
+  private async safePay(request: Parameters<PaymentRail["pay"]>[0]) {
+    try {
+      return await this.rail.pay(request);
+    } catch {
+      return {
+        ok: false as const,
+        reason: "The payment could not be sent.",
+      };
+    }
+  }
+
+  async runPayday(groupId: string, runner: string): Promise<RunResult> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      const runnerAddress = requireText(
+        runner,
+        "Add the runner wallet address.",
+      );
+      const view = this.view(group);
+      if (view.unpaidStartedPeriods === 0) {
+        if (group.closed) {
+          throw new DomainError(
+            "This group is closed and every started payday has been paid.",
+            409,
+          );
+        }
+        if (group.processedPeriods > 0 && view.startedPeriods > 0) {
+          throw new DomainError(
+            "This period has already been paid. The next payday is not due yet.",
+            409,
+          );
+        }
+        throw new DomainError("No payday is due yet.", 409);
+      }
+      const period = group.processedPeriods; // oldest unpaid period first
+      const needed = view.periodTotalBaseUnits + group.runnerTipBaseUnits;
+      const available = group.balanceBaseUnits - view.totalHeldBaseUnits;
+      if (available < needed) {
+        throw new DomainError(
+          "This group does not hold enough to pay this payday in full. Fund the group, then run payday again.",
+          409,
+        );
+      }
+
+      // Advance the counter, write a held payslip for every person and
+      // for the tip, and save, all before any payment is attempted.
+      // From here this period can never be run again, and if the process
+      // dies mid run every unpaid share is already held for its owner
+      // instead of looking like free balance.
+      group.processedPeriods = period + 1;
+      const payslips: Payslip[] = group.people.map((person) => ({
+        id: randomUUID(),
+        groupId: group.id,
+        period,
+        kind: "person" as const,
+        personId: person.id,
+        personName: person.name,
+        claimableBy: [person.payeeNodePubkey, person.ckbAddress].filter(
+          (value): value is string => Boolean(value),
+        ),
+        amountBaseUnits: person.amountBaseUnits,
+        status: "held" as const,
+        failureReason: "Payday started. This share is held until it is paid.",
+        attempts: 0,
+        runner: runnerAddress,
+        timestamp: this.clock(),
+      }));
+      let tipSlip: Payslip | undefined;
+      if (group.runnerTipBaseUnits > 0n) {
+        tipSlip = {
+          id: randomUUID(),
+          groupId: group.id,
+          period,
+          kind: "tip",
+          personName: runnerAddress,
+          claimableBy: [runnerAddress],
+          amountBaseUnits: group.runnerTipBaseUnits,
+          status: "held",
+          failureReason: "Payday started. This tip is held until it is paid.",
+          attempts: 0,
+          runner: runnerAddress,
+          timestamp: this.clock(),
+        };
+        payslips.push(tipSlip);
+      }
+      this.state.payslips.push(...payslips);
+      this.save();
+
+      let paidCount = 0;
+      let heldCount = 0;
+      for (const [index, person] of group.people.entries()) {
+        const slip = payslips[index] as Payslip;
+        slip.attempts += 1;
+        const result = await this.safePay({
+          to: {
+            label: person.payeeLabel,
+            nodePubkey: person.payeeNodePubkey,
+            ckbAddress: person.ckbAddress,
+            invoice: person.invoice,
+          },
+          amountBaseUnits: person.amountBaseUnits,
+          description: `Raba payday, ${group.name}, period ${period + 1}`,
+          idempotencyKey: `${group.id}:${period}:${person.id}`,
+        });
+        slip.timestamp = this.clock();
+        if (result.ok) {
+          paidCount += 1;
+          slip.status = "paid";
+          slip.paymentHash = result.paymentHash;
+          slip.feeBaseUnits = result.feeBaseUnits;
+          slip.failureReason = undefined;
+          group.balanceBaseUnits -= person.amountBaseUnits;
+          this.ledger(
+            group,
+            "payment_paid",
+            person.amountBaseUnits,
+            person.name,
+            `Payday period ${period + 1} paid.`,
+            { period, payslipId: slip.id, paymentHash: result.paymentHash },
+          );
+        } else {
+          heldCount += 1;
+          slip.failureReason = result.reason;
+          this.ledger(
+            group,
+            "payment_held",
+            person.amountBaseUnits,
+            person.name,
+            `Payday period ${period + 1} held for ${person.name} to claim.`,
+            { period, payslipId: slip.id },
+          );
+        }
+        this.save();
+      }
+
+      // Runner tip last. If it fails, it stays held for the runner to
+      // claim. People are not paid again to fix a tip.
+      let tipStatus: RunRecord["tipStatus"] = "none";
+      if (tipSlip) {
+        tipSlip.attempts += 1;
+        const tipResult = await this.safePay({
+          to: targetForAddress(runnerAddress),
+          amountBaseUnits: group.runnerTipBaseUnits,
+          description: `Raba runner tip, ${group.name}, period ${period + 1}`,
+          idempotencyKey: `${group.id}:${period}:tip`,
+        });
+        tipSlip.timestamp = this.clock();
+        tipStatus = tipResult.ok ? "paid" : "held";
+        if (tipResult.ok) {
+          tipSlip.status = "paid";
+          tipSlip.paymentHash = tipResult.paymentHash;
+          tipSlip.feeBaseUnits = tipResult.feeBaseUnits;
+          tipSlip.failureReason = undefined;
+          group.balanceBaseUnits -= group.runnerTipBaseUnits;
+          this.ledger(
+            group,
+            "tip_paid",
+            group.runnerTipBaseUnits,
+            runnerAddress,
+            `Runner tip for period ${period + 1} paid.`,
+            {
+              period,
+              payslipId: tipSlip.id,
+              paymentHash: tipResult.paymentHash,
+            },
+          );
+        } else {
+          tipSlip.failureReason = tipResult.reason;
+          this.ledger(
+            group,
+            "tip_held",
+            group.runnerTipBaseUnits,
+            runnerAddress,
+            `Runner tip for period ${period + 1} held for the runner to claim.`,
+            { period, payslipId: tipSlip.id },
+          );
+        }
+      }
+
+      const run: RunRecord = {
+        id: randomUUID(),
+        groupId: group.id,
+        period,
+        runner: runnerAddress,
+        paidCount,
+        heldCount,
+        tipBaseUnits: group.runnerTipBaseUnits,
+        tipStatus,
+        timestamp: this.clock(),
+      };
+      this.state.runs.push(run);
+      this.save();
+      return { run, payslips, view: this.view(group) };
+    });
+  }
+
+  async claimHeld(
+    groupId: string,
+    payslipId: string,
+    claimant: string,
+    target?: { nodePubkey?: string; ckbAddress?: string; invoice?: string },
+  ): Promise<Payslip> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      const slip = this.state.payslips.find(
+        (item) => item.id === payslipId && item.groupId === groupId,
+      );
+      if (!slip) throw new DomainError("That payslip was not found.", 404);
+      if (slip.status === "claimed") {
+        throw new DomainError("This share has already been claimed.", 409);
+      }
+      if (slip.status === "paid") {
+        throw new DomainError("This share was already paid.", 409);
+      }
+      const who = requireText(claimant, "Add who is claiming this share.");
+      if (!slip.claimableBy.includes(who)) {
+        throw new DomainError(
+          slip.kind === "tip"
+            ? "Only the runner who earned this tip can claim it."
+            : "Only the person this share belongs to can claim it.",
+          403,
+        );
+      }
+      slip.attempts += 1;
+      const result = await this.safePay({
+        to: {
+          label: slip.personName,
+          nodePubkey: target?.nodePubkey ?? guessPubkey(who),
+          ckbAddress: target?.ckbAddress ?? who,
+          invoice: target?.invoice,
+        },
+        amountBaseUnits: slip.amountBaseUnits,
+        description: `Raba held share claim, ${group.name}, period ${slip.period + 1}`,
+        idempotencyKey: `${slip.id}:claim:${slip.attempts}`,
+      });
+      if (!result.ok) {
+        slip.failureReason = result.reason;
+        this.save();
+        throw new DomainError(
+          `The claim could not be sent yet. ${result.reason} The share stays held.`,
+          409,
+        );
+      }
+      slip.status = "claimed";
+      slip.paymentHash = result.paymentHash;
+      slip.feeBaseUnits = result.feeBaseUnits;
+      slip.failureReason = undefined;
+      slip.claimedAt = this.clock();
+      group.balanceBaseUnits -= slip.amountBaseUnits;
+      this.ledger(
+        group,
+        slip.kind === "tip" ? "tip_claimed" : "payment_claimed",
+        slip.amountBaseUnits,
+        slip.personName,
+        `Held share for period ${slip.period + 1} claimed.`,
+        { period: slip.period, payslipId: slip.id, paymentHash: result.paymentHash },
+      );
+      this.save();
+      return slip;
+    });
+  }
+
+  // ---- reads ----
+
+  payslips(groupId: string): Payslip[] {
+    this.findGroup(groupId);
+    return this.state.payslips.filter((slip) => slip.groupId === groupId);
+  }
+
+  isOurs(group: Group, runner: string): boolean {
+    if (runner === group.employer) return true;
+    return group.people.some(
+      (person) =>
+        runner === person.payeeNodePubkey ||
+        runner === person.ckbAddress ||
+        runner === person.payeeLabel,
+    );
+  }
+
+  proof(groupId: string): ProofData {
+    const group = this.findGroup(groupId);
+    const ledger = this.state.ledger.filter(
+      (entry) => entry.groupId === groupId,
+    );
+    const sum = (kinds: LedgerKind[]) =>
+      ledger
+        .filter((entry) => kinds.includes(entry.kind))
+        .reduce((total, entry) => total + entry.amountBaseUnits, 0n);
+    const slips = this.payslips(groupId);
+    return {
+      view: this.view(group),
+      totals: {
+        fundedBaseUnits: sum(["fund"]),
+        withdrawnBaseUnits: sum(["withdraw"]),
+        paidToPeopleBaseUnits: sum(["payment_paid"]),
+        claimedBaseUnits: sum(["payment_claimed"]),
+        heldBaseUnits: slips
+          .filter((slip) => slip.status === "held" && slip.kind === "person")
+          .reduce((total, slip) => total + slip.amountBaseUnits, 0n),
+        tipsPaidBaseUnits: sum(["tip_paid", "tip_claimed"]),
+        tipsHeldBaseUnits: slips
+          .filter((slip) => slip.status === "held" && slip.kind === "tip")
+          .reduce((total, slip) => total + slip.amountBaseUnits, 0n),
+      },
+      runs: this.state.runs
+        .filter((run) => run.groupId === groupId)
+        .map((run) => ({ ...run, ours: this.isOurs(group, run.runner) })),
+      payslips: slips,
+      ledger,
+    };
+  }
+}
+
+// A runner or employer is named by one address string. If it looks like a
+// compressed secp256k1 pubkey (33 bytes, hex, 02 or 03 prefix) it can
+// receive a keysend payment. Otherwise it is carried as a CKB address,
+// and the Fiber rail will say plainly that it cannot pay it directly.
+export function guessPubkey(address: string): string | undefined {
+  const value = address.trim().replace(/^0x/, "");
+  return /^(02|03)[0-9a-fA-F]{64}$/.test(value) ? value : undefined;
+}
+
+export function targetForAddress(address: string): PayTarget {
+  const pubkey = guessPubkey(address);
+  return pubkey
+    ? { label: address, nodePubkey: pubkey, ckbAddress: address }
+    : { label: address, ckbAddress: address };
+}

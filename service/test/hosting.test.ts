@@ -1,0 +1,283 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { assetInfoFromEnv, parseBootstrapStatus } from "../src/asset.ts";
+import { RabaService } from "../src/domain.ts";
+import { rusdTypeScriptFromEnv } from "../src/fiberRail.ts";
+import { createHttpServer } from "../src/http.ts";
+import { FakeRail } from "../src/rail.ts";
+import { staticFilePath } from "../src/staticFiles.ts";
+import { MemoryStore } from "../src/store.ts";
+// Plain Node script helpers, shared with the bootstrap. No types.
+// @ts-expect-error no type declarations for the .mjs helper
+import * as host from "../scripts/host-lib.mjs";
+
+test("asset info defaults to RUSD and says RUSD is not proven", () => {
+  const asset = assetInfoFromEnv({});
+  assert.equal(asset.symbol, "RUSD");
+  assert.match(asset.note, /not proven/);
+});
+
+test("hosted asset info names cWBTC and refuses the RUSD claim", () => {
+  const asset = assetInfoFromEnv({ RABA_ASSET_SYMBOL: "cWBTC" });
+  assert.equal(asset.symbol, "cWBTC");
+  assert.match(asset.note, /no payment here is RUSD/);
+  const custom = assetInfoFromEnv({
+    RABA_ASSET_SYMBOL: "cWBTC",
+    RABA_ASSET_NOTE: "Plain custom note.",
+  });
+  assert.equal(custom.note, "Plain custom note.");
+});
+
+test("asset type script env prefers RABA_ASSET names, RUSD names still work", () => {
+  const fromAsset = rusdTypeScriptFromEnv({
+    RABA_ASSET_CODE_HASH: "0xaa",
+    RABA_ASSET_HASH_TYPE: "type",
+    RABA_ASSET_ARGS: "0xbb",
+    RUSD_CODE_HASH: "0xcc",
+    RUSD_HASH_TYPE: "data",
+  });
+  assert.deepEqual(fromAsset, {
+    code_hash: "0xaa",
+    hash_type: "type",
+    args: "0xbb",
+  });
+  const fromRusd = rusdTypeScriptFromEnv({
+    RUSD_CODE_HASH: "0xcc",
+    RUSD_HASH_TYPE: "type",
+    RUSD_ARGS: "0xdd",
+  });
+  assert.deepEqual(fromRusd, {
+    code_hash: "0xcc",
+    hash_type: "type",
+    args: "0xdd",
+  });
+});
+
+test("bootstrap status parsing accepts known states only", () => {
+  assert.equal(
+    parseBootstrapStatus('{"state":"ready","detail":"Live."}')?.state,
+    "ready",
+  );
+  assert.equal(parseBootstrapStatus('{"state":"nope","detail":"x"}'), null);
+  assert.equal(parseBootstrapStatus("not json"), null);
+});
+
+test("CKB address derivation matches both proven testnet nodes", () => {
+  const lock = (args: string) => ({
+    code_hash:
+      "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+    hash_type: "type",
+    args,
+  });
+  assert.equal(
+    host.ckbTestnetAddress(
+      lock("0xe906c02969626b074f73a13beb657d1571fe2456"),
+    ),
+    "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq0fqmqzj6tzdvr57uap804k2lg4w8lzg4s9yey2x",
+  );
+  assert.equal(
+    host.ckbTestnetAddress(
+      lock("0x527254867ecb6947e66a711f2f1506ecdcaa2f9c"),
+    ),
+    "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq2jwf2gvlktd9r7v6n3ruh32phvmj4zl8qxuzlch",
+  );
+  assert.equal(host.ckbTestnetAddress(null), null);
+  assert.equal(host.ckbTestnetAddress({ code_hash: "0x12", hash_type: "type", args: "0x" }), null);
+});
+
+test("key normalization accepts hex with or without 0x, rejects the rest", () => {
+  const hex = "ab".repeat(32);
+  assert.equal(host.normalizeCkbKey(hex), hex);
+  assert.equal(host.normalizeCkbKey("0x" + hex.toUpperCase()), hex, "fnn refuses a 0x prefix in the key file");
+  assert.equal(host.normalizeCkbKey("0x1234"), null);
+  assert.equal(host.normalizeCkbKey(""), null);
+  assert.equal(host.normalizeCkbKey(undefined), null);
+});
+
+test("node config keeps RPC and P2P on localhost and whitelists cWBTC", () => {
+  const config = host.renderNodeConfig({
+    name: "raba-payer",
+    rpcPort: 8227,
+    p2pPort: 8228,
+    ckbRpcUrl: "https://testnet.ckbapp.dev/",
+  });
+  assert.match(config, /listening_addr: "\/ip4\/127\.0\.0\.1\/tcp\/8228"/);
+  assert.match(config, /listening_addr: "127\.0\.0\.1:8227"/);
+  assert.match(config, /name: cWBTC/);
+  assert.match(config, /auto_accept_amount: 2000000000/);
+  assert.doesNotMatch(config, /0\.0\.0\.0/);
+});
+
+test("demo channel picking needs ready state and one payday of balance", () => {
+  const receiver = "02" + "11".repeat(32);
+  const channel = (state: string, local: string) => ({
+    pubkey: receiver,
+    funding_udt_type_script: host.CWBTC.typeScript,
+    state: { state_name: state },
+    local_balance: local,
+  });
+  assert.equal(host.findDemoChannel([], receiver).kind, "none");
+  assert.equal(
+    host.findDemoChannel([channel("ChannelReady", "0x1")], receiver).kind,
+    "none",
+    "a drained ready channel does not count",
+  );
+  assert.equal(
+    host.findDemoChannel(
+      [channel("AwaitingChannelReady", "0x77359400")],
+      receiver,
+    ).kind,
+    "pending",
+  );
+  assert.equal(
+    host.findDemoChannel(
+      [channel("ChannelReady", "0x77359400")],
+      receiver,
+    ).kind,
+    "ready",
+  );
+  const otherPeer = { ...channel("ChannelReady", "0x77359400"), pubkey: "02" + "22".repeat(32) };
+  assert.equal(host.findDemoChannel([otherPeer], receiver).kind, "none");
+});
+
+test("UDT balance sums little endian u128 cell data", () => {
+  assert.equal(
+    host.udtBalanceFromCells([
+      { output_data: "0x0050d6dc010000000000000000000000" },
+      { output_data: "0x00000000010000000000000000000000" },
+      { output_data: "0x" },
+    ]),
+    8_000_000_000n + 4_294_967_296n,
+  );
+});
+
+test("demo seed pays every person to the receiver node, three paydays funded", () => {
+  const payload = host.demoGroupPayload({
+    employerAddress: "cktemployer",
+    receiverPubkey: "02receiver",
+    now: 1_000_000,
+  });
+  assert.equal(payload.periodSeconds, 120);
+  assert.equal(payload.firstPaydayAt, 1_060_000);
+  assert.deepEqual(
+    payload.people.map((p: { amountRUSD: string }) => p.amountRUSD),
+    ["1.20", "0.95", "0.80", "0.55"],
+  );
+  assert.ok(
+    payload.people.every(
+      (p: { payeeNodePubkey: string }) => p.payeeNodePubkey === "02receiver",
+    ),
+  );
+  assert.equal(host.DEMO.fundRUSD, "10.65");
+  assert.ok(
+    host.DEMO.channelFundingBaseUnits >= 1_065_000_000n,
+    "channel can pay everything the group promises",
+  );
+});
+
+test("static paths stay inside the root", () => {
+  assert.equal(staticFilePath("/srv/dist", "/../secret.txt"), null);
+  assert.equal(staticFilePath("/srv/dist", "/%2e%2e/secret.txt"), null);
+  assert.equal(
+    staticFilePath("/srv/dist", "/assets/app.js"),
+    "/srv/dist/assets/app.js",
+  );
+  assert.equal(staticFilePath("/srv/dist", "/"), "/srv/dist/index.html");
+});
+
+test("health and info report asset and bootstrap state, static serves the app", async () => {
+  const staticDir = mkdtempSync(join(tmpdir(), "raba-static-"));
+  writeFileSync(join(staticDir, "index.html"), "<h1>Raba app</h1>");
+  const service = new RabaService({
+    rail: new FakeRail(),
+    store: new MemoryStore(),
+  });
+  const server = createHttpServer(service, {
+    asset: assetInfoFromEnv({ RABA_ASSET_SYMBOL: "cWBTC" }),
+    bootstrapStatus: () => ({
+      state: "bootstrapping",
+      detail: "Opening the demo channel.",
+    }),
+    staticDir,
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const health = (await (await fetch(`${base}/health`)).json()) as Record<string, unknown>;
+    assert.equal(health.ok, true);
+    assert.equal(health.asset, "cWBTC");
+    assert.equal(health.bootstrap, "bootstrapping");
+    assert.equal(health.ready, false);
+
+    const info = (await (await fetch(`${base}/info`)).json()) as {
+      asset: { symbol: string; note: string };
+      ready: boolean;
+    };
+    assert.equal(info.asset.symbol, "cWBTC");
+    assert.match(info.asset.note, /no payment here is RUSD/);
+    assert.equal(info.ready, false);
+
+    // API routes take precedence over static files.
+    const groups = (await (await fetch(`${base}/groups`)).json()) as {
+      groups: unknown[];
+    };
+    assert.deepEqual(groups.groups, []);
+
+    // App routes fall back to index.html, missing files stay 404.
+    const app = await fetch(`${base}/group/some-id`);
+    assert.equal(app.status, 200);
+    assert.match(await app.text(), /Raba app/);
+    const missing = await fetch(`${base}/assets/nope.js`);
+    assert.equal(missing.status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test("one node may receive for several named people, duplicates still refused", () => {
+  const service = new RabaService({
+    rail: new FakeRail(),
+    store: new MemoryStore(),
+  });
+  const node = "02" + "ab".repeat(32);
+  const base = {
+    employer: "cktemployer",
+    periodSeconds: 120,
+    firstPaydayAt: Date.now() + 60_000,
+    runnerTipBaseUnits: 0n,
+  };
+  const view = service.createGroup({
+    ...base,
+    people: [
+      { name: "Ada", payeeNodePubkey: node, amountBaseUnits: 120_000_000n },
+      { name: "Bola", payeeNodePubkey: node, amountBaseUnits: 95_000_000n },
+    ],
+  });
+  assert.equal(view.group.people.length, 2);
+  assert.throws(
+    () =>
+      service.createGroup({
+        ...base,
+        people: [
+          { name: "Ada", payeeNodePubkey: node, amountBaseUnits: 1n },
+          { name: "Ada", payeeNodePubkey: node, amountBaseUnits: 1n },
+        ],
+      }),
+    /already in this group/,
+  );
+  assert.throws(
+    () =>
+      service.createGroup({
+        ...base,
+        people: [
+          { name: "Ada", ckbAddress: "cktsame", amountBaseUnits: 1n },
+          { name: "Bola", ckbAddress: "cktsame", amountBaseUnits: 1n },
+        ],
+      }),
+    /already in this group/,
+  );
+});

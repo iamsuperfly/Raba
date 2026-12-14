@@ -1,0 +1,231 @@
+import { ASSET, ASSET_NOTE } from "../lib";
+import React from "react";
+import { PrimaryButton, go } from "../components/ui";
+
+const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
+  {
+    id: "what",
+    title: "What Raba is",
+    body: (
+      <>
+        <p>
+          Raba is scheduled payday for a group. An employer lists 1 to 100 people and what each
+          person gets. The group is funded once. Every period, one press pays everyone their
+          amount, once, in order, and leaves a payslip for each person.
+        </p>
+        <p>
+          It runs on Fiber testnet. {ASSET_NOTE} This is testnet money for proving the
+          product works. It is not real money.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "how",
+    title: "How payday works",
+    body: (
+      <>
+        <p>
+          Each group has a period, from 60 seconds to 366 days, and a next payday time. Before that
+          time, running payday is refused in plain words and nothing is signed. At or after that
+          time, anyone can run it: the employer, a person in the group, or a stranger. The runner
+          earns the runner tip the employer set, between 0 and 10 {ASSET}.
+        </p>
+        <p>
+          One run pays one period. The next payday moves forward by one period, so pressing run a
+          second time is refused. Nobody can be paid twice for the same period, and paydays cannot
+          be skipped or run out of order.
+        </p>
+        <p>
+          If a person's share cannot be delivered, it is held safe inside the group instead of
+          being lost or blocking everyone else. That person claims it later with one press.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "create",
+    title: "Create a group",
+    body: (
+      <>
+        <p>
+          Go to Create group. Name the group, add each person with a name, a wallet address or node
+          identity, and an amount in {ASSET}. Pick a period or set your own in seconds. Set the first
+          payday and the runner tip. The preview shows the total per payday as you type.
+        </p>
+        <p>
+          Then fund the group from the employer panel on the group page. Fund enough for several
+          paydays and the group page shows the runway: how many paydays the balance covers.
+        </p>
+        <p>
+          Connect a wallet with JoyID Passkey or MetaMask on CKB testnet so the group knows who the
+          employer is. Every page is readable with no wallet connected.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "run",
+    title: "Run payday",
+    body: (
+      <>
+        <p>
+          Watch the countdown on the home page or the group page. When it lands, press Run payday.
+          Everyone is paid in order and payslips appear stamped PAID. Press it early, or press it
+          again right after, and you get a plain refusal with the reason. That refusal is the
+          product working: it is what stops double payment.
+        </p>
+        <p>
+          Once a payday has started and is not paid yet, the people list locks. Nobody can change
+          amounts or swap a wallet address for a payday that is already due. It unlocks after
+          the run.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "payslips",
+    title: "Payslips",
+    body: (
+      <p>
+        Every payment and every held share makes a payslip: person, amount, payday number, time,
+        and the payment hash where there is one. Payslips are public. On the group page you can
+        see every payslip, or connect your wallet and see only yours. A held payslip means the
+        money is safe in the group waiting to be claimed, not lost.
+      </p>
+    ),
+  },
+  {
+    id: "proof",
+    title: "Proof",
+    body: (
+      <>
+        <p>The proof page re-runs its checks against the service data every time it loads:</p>
+        <ul>
+          <li>Everyone was paid once per payday, and paydays run in order.</li>
+          <li>Every payslip matches a payment record by hash and amount.</li>
+          <li>
+            Every cent is accounted for: funded money equals paid plus held plus runner tips plus
+            free balance plus money owed for the next payday.
+          </li>
+          <li>A second run right now would be refused.</li>
+        </ul>
+        <p>
+          It also lists who ran payday, marked ours or outside, and every movement of money with
+          its payment hash and an explorer link where one is available. The whole ledger downloads
+          as CSV. The VERIFIED stamp only shows when every check passes. If one fails, the page
+          says what failed in plain words.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "money",
+    title: "Your money in a group",
+    body: (
+      <p>
+        The balance splits three ways. Money owed for the next payday is set aside. Held shares
+        belong to the people they are held for. Only the free balance can be withdrawn by the
+        employer, and the group page shows that limit before you type. Handing the group to a new
+        employer takes two steps: the current employer names the new wallet, then the new
+        employer accepts. Closing a group needs the group name typed exactly. It stops future
+        paydays, and paydays that already started, plus held shares, can still be paid and
+        claimed.
+      </p>
+    ),
+  },
+  {
+    id: "limits",
+    title: "Limits, plainly",
+    body: (
+      <ul>
+        <li>Not audited. This is hackathon software on a testnet. Do not treat it as safe for real money.</li>
+        <li>Amounts are public. Anyone can see who is in a group and what each person is paid.</li>
+        <li>Testnet {ASSET} has no real value. Payments prove the flow, not a salary.</li>
+        <li>A group holds at most 100 people, and the shortest period is 60 seconds.</li>
+        <li>If the group balance runs out, payday cannot run until the employer funds it again.</li>
+      </ul>
+    ),
+  },
+];
+
+export default function Docs() {
+  return (
+    <main className="ledger-bg">
+      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16">
+        <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Docs</p>
+        <h1 className="mt-3 max-w-3xl font-display text-5xl font-black tracking-tight text-pine-ink sm:text-6xl">
+          Plain words. <span className="italic text-pine">No fine print games.</span>
+        </h1>
+
+        <section className="dark-ledger mt-10 rounded-[28px] bg-pine p-6 text-cream sm:p-8" aria-labelledby="judge-h">
+          <h2 id="judge-h" className="font-display text-3xl font-black sm:text-4xl">
+            The two minute path
+          </h2>
+          <ol className="stagger mt-5 grid gap-4 md:grid-cols-5">
+            {[
+              "Open the home page. The live group is already there, counting down.",
+              "When the countdown lands, press Run payday. Everyone is paid, payslips stamped PAID.",
+              "Press Run payday again. It is refused. Nobody gets paid twice.",
+              "Open the proof page. Every check re-runs, every cent accounted for.",
+              "Create your own group with a 2 minute period and watch it pay.",
+            ].map((step, i) => (
+              <li key={step} className="card-lift rounded-2xl border border-cream/25 p-4">
+                <span className="font-display text-3xl font-black text-cream/60">{i + 1}</span>
+                <p className="mt-2 text-sm leading-relaxed text-cream/90">{step}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              onClick={() => go("/")}
+              className="press rounded-full bg-cream px-6 py-3 text-[15px] font-black text-pine shadow-[0_3px_0_rgba(0,41,27,0.6)] hover:bg-cream-3"
+            >
+              Start on the home page
+            </button>
+            <button
+              onClick={() => go("/create")}
+              className="press rounded-full border border-cream/50 px-6 py-3 text-[15px] font-bold text-cream hover:bg-cream hover:text-pine"
+            >
+              Create a 2 minute group
+            </button>
+          </div>
+        </section>
+
+        <div className="mt-14 grid gap-12 lg:grid-cols-[220px_1fr]">
+          <nav className="hidden lg:block" aria-label="Docs sections">
+            <ul className="sticky top-28 space-y-2">
+              {SECTIONS.map((s) => (
+                <li key={s.id}>
+                  <a href={`#/docs`} onClick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: "smooth" }); }} className="text-sm font-semibold text-pine-ink/65 underline-offset-4 hover:text-pine hover:underline">
+                    {s.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="max-w-3xl space-y-12">
+            {SECTIONS.map((s, i) => (
+              <section key={s.id} id={s.id} className="scroll-mt-28">
+                <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-pine/60">
+                  {String(i + 1).padStart(2, "0")}
+                </p>
+                <h2 className="mt-1 font-display text-4xl font-black tracking-tight text-pine-ink">{s.title}</h2>
+                <div className="mt-3 space-y-3 text-[17px] leading-relaxed text-pine-ink/80 [&_li]:ml-5 [&_li]:list-disc [&_ul]:space-y-2">
+                  {s.body}
+                </div>
+              </section>
+            ))}
+            <div className="rounded-[28px] border border-pine/25 bg-cream-3 p-6 sm:p-8">
+              <h2 className="font-display text-3xl font-black text-pine-ink">Ready when the countdown lands</h2>
+              <p className="mt-2 text-pine-ink/75">Create a group, fund it, and let payday run itself.</p>
+              <PrimaryButton className="mt-5" onClick={() => go("/create")}>
+                Create your group
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}

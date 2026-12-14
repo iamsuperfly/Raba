@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #fcebca;
+  --color-cream-2: #f6dfae;
+  --color-cream-3: #fff6e0;
+  --color-pine: #00613c;
+  --color-pine-deep: #00402a;
+  --color-pine-ink: #00291b;
+  --color-pine-soft: #d9e8cf;
+  --color-pine-mist: #eef3dc;
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+html { scroll-behavior: smooth; }
+body {
+  background: var(--color-cream);
+  color: var(--color-pine-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+::selection { background: var(--color-pine); color: var(--color-cream); }
+button { -webkit-tap-highlight-color: transparent; cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid rgba(0, 97, 60, 0.45); outline-offset: 2px; }
+
+/* fine ledger rules on cream, like ruled pay paper */
+.ledger-bg {
+  background-image:
+    linear-gradient(to right, rgba(0, 97, 60, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 97, 60, 0.055) 1px, transparent 1px);
+  background-size: 72px 72px;
+}
+.dark-ledger {
+  background-image:
+    linear-gradient(to right, rgba(252, 235, 202, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(252, 235, 202, 0.05) 1px, transparent 1px);
+  background-size: 72px 72px;
+}
+
+/* ---------- motion: one easing family, everything intentional ---------- */
+:root { --ease-out: cubic-bezier(0.22, 1, 0.36, 1); --ease-stamp: cubic-bezier(0.2, 1.4, 0.4, 1); }
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-enter { animation: page-in 0.45s var(--ease-out) both; }
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rise { animation: rise-in 0.55s var(--ease-out) both; }
+.stagger > * { animation: rise-in 0.55s var(--ease-out) both; }
+.stagger > *:nth-child(1) { animation-delay: 0.04s; }
+.stagger > *:nth-child(2) { animation-delay: 0.11s; }
+.stagger > *:nth-child(3) { animation-delay: 0.18s; }
+.stagger > *:nth-child(4) { animation-delay: 0.25s; }
+.stagger > *:nth-child(5) { animation-delay: 0.32s; }
+.stagger > *:nth-child(6) { animation-delay: 0.39s; }
+.stagger > *:nth-child(7) { animation-delay: 0.46s; }
+.stagger > *:nth-child(8) { animation-delay: 0.53s; }
+
+/* payslips land one by one, like paper stamped onto the pile */
+@keyframes payslip-in {
+  0% { opacity: 0; transform: translateY(18px) rotate(-0.7deg) scale(0.97); }
+  65% { opacity: 1; transform: translateY(-2px) rotate(0.2deg) scale(1.005); }
+  100% { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); }
+}
+.payslip-in { animation: payslip-in 0.5s var(--ease-out) both; }
+
+.card-lift {
+  transition: transform 0.28s var(--ease-out), box-shadow 0.28s var(--ease-out), border-color 0.28s var(--ease-out);
+  will-change: transform;
+}
+@media (hover: hover) {
+  .card-lift:hover {
+    transform: translateY(-4px);
+    border-color: rgba(0, 97, 60, 0.45);
+    box-shadow: 0 16px 32px -18px rgba(0, 41, 27, 0.45), 0 2px 0 rgba(0, 97, 60, 0.12);
+  }
+  .group-row:hover { background: rgba(0, 97, 60, 0.05); }
+}
+.group-row { transition: background 0.25s var(--ease-out), padding-left 0.25s var(--ease-out); }
+@media (hover: hover) { .group-row:hover { padding-left: 0.75rem; } }
+
+/* buttons: lift a touch on hover, press down and shed the hard shadow */
+.press {
+  transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out),
+    background-color 0.2s var(--ease-out), color 0.2s var(--ease-out), border-color 0.2s var(--ease-out);
+}
+@media (hover: hover) { .press:hover:not(:disabled) { transform: translateY(-1px); } }
+.press:active:not(:disabled) {
+  transform: translateY(2px) scale(0.985);
+  box-shadow: 0 0 0 rgba(0, 41, 27, 0) !important;
+}
+
+/* nav pills: the active pill settles in, inactive ones warm up on hover */
+.nav-pill {
+  transition: transform 0.22s var(--ease-out), background-color 0.25s var(--ease-out),
+    color 0.25s var(--ease-out), box-shadow 0.25s var(--ease-out);
+}
+@media (hover: hover) { .nav-pill:hover { transform: translateY(-1px); } }
+.nav-pill:active { transform: translateY(1px) scale(0.97); }
+@keyframes pill-settle {
+  0% { transform: scale(0.92); }
+  60% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+.nav-pill[data-active="true"] {
+  animation: pill-settle 0.35s var(--ease-out) both;
+  box-shadow: 0 3px 10px -4px rgba(0, 41, 27, 0.55);
+}
+
+.logo-mark { transition: transform 0.35s var(--ease-out); }
+@media (hover: hover) { .logo-link:hover .logo-mark { transform: rotate(-5deg) scale(1.05); } }
+
+/* countdown: each changed digit flips in, due state breathes */
+.countdown-digit {
+  display: inline-block;
+  transform-origin: 50% 70%;
+  animation: digit-in 0.38s var(--ease-out) both;
+}
+@keyframes digit-in {
+  0% { opacity: 0.25; transform: translateY(-0.14em) scale(1.06); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes due-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.035); opacity: 0.88; }
+}
+.due-pulse {
+  display: inline-block;
+  transform-origin: left center;
+  animation: due-pulse 1.15s ease-in-out infinite;
+}
+
+.stamp {
+  font-family: var(--font-mono);
+  letter-spacing: 0.18em;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  padding: 2px 8px 1px;
+  transform: rotate(-6deg);
+  text-transform: uppercase;
+  white-space: nowrap;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.32 0.68'/%3E%3C/filter%3E%3Crect width='120' height='40' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask-size: cover;
+}
+
+@keyframes stamp-in {
+  0% { opacity: 0; transform: rotate(-6deg) scale(2.4); }
+  60% { opacity: 1; transform: rotate(-6deg) scale(0.94); }
+  100% { opacity: 1; transform: rotate(-6deg) scale(1); }
+}
+.stamp-in { animation: stamp-in 0.45s var(--ease-stamp) both; }
+
+@keyframes tick-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+.live-dot { animation: tick-pulse 1.6s ease-in-out infinite; }
+
+@keyframes notice-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.notice-in { animation: notice-in 0.4s var(--ease-out) both; }
+
+/* footer links draw their underline */
+.footer-link {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0% 2px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  transition: background-size 0.3s var(--ease-out), color 0.2s var(--ease-out);
+  padding-bottom: 2px;
+}
+.footer-link:hover { background-size: 100% 2px; }
+
+input, select, textarea { outline: none; }
+input:focus, select:focus, textarea:focus {
+  border-color: var(--color-pine) !important;
+  box-shadow: 0 0 0 3px rgba(0, 97, 60, 0.18);
+}
+input, select, textarea { transition: border-color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .live-dot, .due-pulse { animation: none !important; }
+}

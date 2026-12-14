@@ -1,0 +1,488 @@
+import React from "react";
+import { api, type Group as GroupT, type Payslip } from "../api";
+import {
+  Countdown, Field, GhostButton, GroupFacts, Notice, PayslipCard, PrimaryButton, Stamp, go, inputCls,
+} from "../components/ui";
+import { ASSET, countdownParts, dateTime, parseRUSD, periodLabel, rusd, shortAddress, useNow } from "../lib";
+import { useWallet } from "../wallet";
+
+export default function GroupPage({ id }: { id: string }) {
+  const wallet = useWallet();
+  const now = useNow(500);
+  const [group, setGroup] = React.useState<GroupT | null>(null);
+  const [payslips, setPayslips] = React.useState<Payslip[]>([]);
+  const [message, setMessage] = React.useState<{ kind: "good" | "plain"; text: string } | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [slipTab, setSlipTab] = React.useState<"all" | "mine">("all");
+  const [justRan, setJustRan] = React.useState(false);
+
+  const [fundAmt, setFundAmt] = React.useState("");
+  const [withdrawAmt, setWithdrawAmt] = React.useState("");
+  const [newPerson, setNewPerson] = React.useState({ name: "", address: "", amount: "" });
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const [editForm, setEditForm] = React.useState({ name: "", address: "", amount: "" });
+  const [closeText, setCloseText] = React.useState("");
+  const [handoverTo, setHandoverTo] = React.useState("");
+
+  const load = React.useCallback(async () => {
+    const detail = await api.getGroup(id);
+    setGroup(detail.group);
+    setPayslips(detail.payslips);
+  }, [id]);
+
+  React.useEffect(() => {
+    load().catch(() => setMessage({ kind: "plain", text: "This group could not be loaded." }));
+  }, [load]);
+
+  const act = async (fn: () => Promise<string>) => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const text = await fn();
+      setMessage({ kind: "good", text });
+      await load();
+    } catch (e) {
+      setMessage({ kind: "plain", text: e instanceof Error ? e.message : "That did not work." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!group)
+    return (
+      <main className="mx-auto max-w-7xl px-4 py-20 text-center sm:px-6">
+        <p className="font-mono text-sm text-pine-ink/60">Loading group...</p>
+        {message && <div className="mx-auto mt-4 max-w-md"><Notice kind={message.kind}>{message.text}</Notice></div>}
+      </main>
+    );
+
+  const actor = wallet.address ?? "";
+  const isEmployer = !!wallet.address && wallet.address === group.employerAddress;
+  const due = countdownParts(group.nextPaydayAt, now).due && group.status === "open";
+  const mySlips = wallet.address ? payslips.filter((s) => s.address === wallet.address) : [];
+  const shownSlips = [...(slipTab === "mine" ? mySlips : payslips)].sort((a, b) => b.at.localeCompare(a.at));
+
+  const run = () =>
+    act(async () => {
+      const r = await api.runPayday(group.id, actor);
+      if (!r.ok) throw new Error(r.reason ?? "Payday could not run.");
+      setJustRan(true);
+      const paid = r.payslips.filter((s) => s.status === "paid").length;
+      const held = r.payslips.filter((s) => s.status === "held").length;
+      return `Payday ran. ${paid} paid${held ? `, ${held} held safe to claim` : ""}. Runner tip ${rusd(r.tipCents)} ${ASSET}. A second run now will be refused.`;
+    });
+
+  return (
+    <main>
+      <section className="dark-ledger bg-pine text-cream">
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:py-14">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
+                <span className="live-dot inline-block h-2 w-2 rounded-full bg-cream" />
+                {periodLabel(group.periodSeconds)} · employer{" "}
+                <span className="font-mono normal-case tracking-normal" title={group.employerAddress}>
+                  {shortAddress(group.employerAddress)}
+                </span>
+              </p>
+              <h1 className="mt-2 font-display text-5xl font-black leading-none tracking-tight sm:text-6xl">{group.name}</h1>
+            </div>
+            <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
+          </div>
+
+          <div className="mt-8 grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-end">
+            <div>
+              <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
+                {group.status === "closed" ? "Payday no longer runs" : due ? "Payday is due" : "Next payday in"}
+              </p>
+              {group.status === "open" ? (
+                <Countdown targetIso={group.nextPaydayAt} big />
+              ) : (
+                <p className="font-display text-5xl font-black">Closed</p>
+              )}
+              <p className="mt-2 text-sm text-cream/75">
+                {group.status === "open" && <>Next payday: {dateTime(group.nextPaydayAt)}. </>}
+                {group.lastPaydayAt && <>Last payday: {dateTime(group.lastPaydayAt)}.</>}
+              </p>
+            </div>
+            <div className="flex flex-col gap-5 lg:items-end">
+              <dl className="grid w-full grid-cols-2 gap-4 sm:flex sm:w-auto sm:gap-10 lg:text-right">
+                <div>
+                  <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Balance covers</dt>
+                  <dd className="whitespace-nowrap font-display text-[28px] font-black leading-tight sm:text-4xl">{group.runwayPaydays} paydays</dd>
+                </div>
+                <div>
+                  <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Per payday</dt>
+                  <dd className="whitespace-nowrap font-display text-[28px] font-black leading-tight sm:text-4xl">{rusd(group.totalPerPeriodCents)} <span className="text-base sm:text-lg">{ASSET}</span></dd>
+                </div>
+              </dl>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
+              <button
+                onClick={run}
+                disabled={busy || group.status === "closed"}
+                className="press rounded-full bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[0_3px_0_rgba(0,41,27,0.6)] hover:bg-cream-3 disabled:opacity-50"
+              >
+                {busy ? "Working..." : "Run payday"}
+              </button>
+              <p className="max-w-[240px] text-sm leading-snug text-cream/75">
+                Runner tip {rusd(group.runnerTipCents)} {ASSET} goes to whoever runs it.
+              </p>
+              </div>
+            </div>
+          </div>
+          {message && (
+            <div className="mt-6">
+              <Notice kind={message.kind}>{message.text}</Notice>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <div className="mx-auto max-w-7xl space-y-12 px-4 py-10 sm:px-6 lg:py-14">
+        <GroupFacts group={group} />
+
+        <section aria-labelledby="people-h">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h2 id="people-h" className="font-display text-3xl font-black tracking-tight text-pine-ink sm:text-4xl">
+              People
+            </h2>
+            <p className="text-sm text-pine-ink/65">
+              Paid in this order, {rusd(group.totalPerPeriodCents)} {ASSET} in total per payday.
+            </p>
+          </div>
+          {group.scheduleLocked && group.scheduleLockReason && (
+            <div className="mt-4">
+              <Notice kind="plain">
+                <strong>The people list is locked right now.</strong> {group.scheduleLockReason}
+              </Notice>
+            </div>
+          )}
+          <ul className="mt-5 divide-y divide-pine/15 border-y border-pine/15">
+            {group.people.filter((p) => p.active).map((p, i) => (
+              <li key={p.id} className="py-4">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <span className="font-mono text-sm font-bold text-pine/60">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="font-display text-xl font-bold text-pine-ink">{p.name}</span>
+                  <span className="font-mono text-[11px] text-pine-ink/55" title={p.address}>{shortAddress(p.address)}</span>
+                  {wallet.address === p.address && (
+                    <span className="rounded-full bg-pine px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-cream">You</span>
+                  )}
+                  <span className="ml-auto font-mono text-lg font-bold text-pine">
+                    {rusd(p.amountCents)} <span className="text-xs">{ASSET}</span>
+                  </span>
+                </div>
+                {p.heldCents > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-pine/25 bg-pine-mist px-4 py-3">
+                    <p className="text-sm font-medium text-pine-ink">
+                      <strong>{rusd(p.heldCents)} {ASSET} held</strong> for {p.name}. The share could not be
+                      delivered, so it stayed safe in the group.
+                    </p>
+                    <PrimaryButton
+                      className="ml-auto px-5 py-2 text-sm"
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          const r = await api.claimHeld(group.id, p.id, actor || p.address);
+                          return `${rusd(r.payslip.amountCents)} ${ASSET} claimed for ${p.name}. The payslip is below.`;
+                        })
+                      }
+                    >
+                      Claim held pay
+                    </PrimaryButton>
+                  </div>
+                )}
+                <div className="mt-2 flex gap-4 pl-9 text-sm font-semibold">
+                  <button
+                    className="text-pine underline-offset-4 hover:underline disabled:opacity-40"
+                    disabled={group.scheduleLocked}
+                    onClick={() => {
+                      setEditing(editing === p.id ? null : p.id);
+                      setEditForm({ name: p.name, address: p.address, amount: (p.amountCents / 100).toFixed(2) });
+                    }}
+                  >
+                    Change
+                  </button>
+                  <button
+                    className="text-pine underline-offset-4 hover:underline disabled:opacity-40"
+                    disabled={group.scheduleLocked || busy}
+                    onClick={() =>
+                      act(async () => {
+                        await api.removePerson(group.id, p.id, actor);
+                        return `${p.name} was removed. They will not be paid from the next payday.`;
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+                {editing === p.id && (
+                  <div className="mt-3 grid gap-3 rounded-2xl border border-pine/20 bg-cream-3 p-4 sm:grid-cols-[1fr_1.4fr_0.7fr_auto] sm:items-end">
+                    <Field label="Name">
+                      <input className={inputCls} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
+                    </Field>
+                    <Field label="Wallet address or node identity">
+                      <input className={`${inputCls} font-mono text-[13px]`} value={editForm.address} onChange={(e) => setEditForm({ ...editForm, address: e.target.value })} />
+                    </Field>
+                    <Field label={`Amount (${ASSET})`}>
+                      <input className={`${inputCls} font-mono`} value={editForm.amount} onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })} inputMode="decimal" />
+                    </Field>
+                    <PrimaryButton
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          const cents = parseRUSD(editForm.amount);
+                          if (!editForm.name.trim() || !editForm.address.trim() || cents === null || cents <= 0)
+                            throw new Error("Name, address, and an amount above zero are all needed.");
+                          await api.updatePerson(group.id, p.id, { name: editForm.name.trim(), address: editForm.address.trim(), amountCents: cents }, actor);
+                          setEditing(null);
+                          return `${editForm.name.trim()} updated. The change applies from the next payday.`;
+                        })
+                      }
+                    >
+                      Save
+                    </PrimaryButton>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby="employer-h" className="rounded-[28px] border border-pine/20 bg-cream-3 p-6 sm:p-8">
+          <h2 id="employer-h" className="font-display text-3xl font-black tracking-tight text-pine-ink">
+            Employer panel
+          </h2>
+          <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
+            {isEmployer
+              ? "Your connected wallet is the employer for this group."
+              : wallet.address
+                ? "Your connected wallet is not the employer of this group. The service will refuse employer actions from other wallets."
+                : "Connect the employer wallet (JoyID Passkey or MetaMask) to fund, withdraw, or change this group. Anyone can still run payday."}
+          </p>
+
+          <div className="mt-7 grid gap-8 md:grid-cols-2">
+            <div className="space-y-5">
+              <Field label="Fund the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the runner tip.`}>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input className={`${inputCls} pr-14 font-mono`} value={fundAmt} onChange={(e) => setFundAmt(e.target.value)} placeholder="0.00" inputMode="decimal" />
+                    <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">{ASSET}</span>
+                  </div>
+                  <PrimaryButton
+                    disabled={busy}
+                    onClick={() =>
+                      act(async () => {
+                        const cents = parseRUSD(fundAmt);
+                        if (cents === null || cents <= 0) throw new Error("Enter an amount above zero.");
+                        await api.fund(group.id, cents, actor);
+                        setFundAmt("");
+                        return `Funded ${rusd(cents)} ${ASSET}. The runway above is up to date.`;
+                      })
+                    }
+                  >
+                    Fund
+                  </PrimaryButton>
+                </div>
+              </Field>
+
+              <Field
+                label="Withdraw free balance"
+                hint={`You can take out at most ${rusd(Math.max(0, group.freeCents))} ${ASSET}. Money owed for the next payday (${rusd(group.owedCents)} ${ASSET}) and held shares (${rusd(group.heldCents)} ${ASSET}) stay locked in the group.`}
+              >
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input className={`${inputCls} pr-14 font-mono`} value={withdrawAmt} onChange={(e) => setWithdrawAmt(e.target.value)} placeholder="0.00" inputMode="decimal" />
+                    <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">{ASSET}</span>
+                  </div>
+                  <GhostButton
+                    disabled={busy}
+                    onClick={() =>
+                      act(async () => {
+                        const cents = parseRUSD(withdrawAmt);
+                        if (cents === null || cents <= 0) throw new Error("Enter an amount above zero.");
+                        if (cents > group.freeCents)
+                          throw new Error(`That is more than the free balance. The most you can withdraw is ${rusd(Math.max(0, group.freeCents))} ${ASSET}.`);
+                        await api.withdraw(group.id, cents, actor);
+                        setWithdrawAmt("");
+                        return `Withdrew ${rusd(cents)} ${ASSET} of free balance.`;
+                      })
+                    }
+                  >
+                    Withdraw
+                  </GhostButton>
+                </div>
+              </Field>
+
+              <div className="border-t border-pine/15 pt-5">
+                <h3 className="text-sm font-bold text-pine-ink">Hand the group to a new employer</h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
+                  Two steps, so nobody can take the group by accident. First the current employer
+                  names the new wallet. Then the new employer connects and accepts.
+                </p>
+                {group.pendingEmployerAddress ? (
+                  <div className="mt-3 rounded-2xl border border-pine/25 bg-pine-mist px-4 py-3 text-sm">
+                    <p>
+                      Handover waiting for{" "}
+                      <span className="font-mono text-xs" title={group.pendingEmployerAddress}>
+                        {shortAddress(group.pendingEmployerAddress)}
+                      </span>{" "}
+                      to accept.
+                    </p>
+                    <PrimaryButton
+                      className="mt-3 px-5 py-2 text-sm"
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          await api.acceptHandover(group.id, actor);
+                          return "Handover accepted. The new wallet is now the employer.";
+                        })
+                      }
+                    >
+                      Accept handover
+                    </PrimaryButton>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex gap-2">
+                    <input
+                      className={`${inputCls} flex-1 font-mono text-[13px]`}
+                      value={handoverTo}
+                      onChange={(e) => setHandoverTo(e.target.value)}
+                      placeholder="New employer wallet address"
+                      aria-label="New employer wallet address"
+                    />
+                    <GhostButton
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          if (!handoverTo.trim()) throw new Error("Enter the new employer wallet address.");
+                          await api.handover(group.id, handoverTo.trim(), actor);
+                          setHandoverTo("");
+                          return "Handover started. The new employer must connect and accept it here.";
+                        })
+                      }
+                    >
+                      Start handover
+                    </GhostButton>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-5">
+              <fieldset disabled={group.scheduleLocked} className="disabled:opacity-50">
+                <legend className="text-sm font-bold text-pine-ink">Add a person</legend>
+                {group.scheduleLocked && (
+                  <p className="mt-1 text-[13px] text-pine-ink/65">Locked until this payday runs. See the note above the people list.</p>
+                )}
+                <div className="mt-3 space-y-3">
+                  <input className={inputCls} value={newPerson.name} onChange={(e) => setNewPerson({ ...newPerson, name: e.target.value })} placeholder="Full name" aria-label="New person name" />
+                  <input className={`${inputCls} font-mono text-[13px]`} value={newPerson.address} onChange={(e) => setNewPerson({ ...newPerson, address: e.target.value })} placeholder="Wallet address or node identity" aria-label="New person wallet address or node identity" />
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <input className={`${inputCls} pr-14 font-mono`} value={newPerson.amount} onChange={(e) => setNewPerson({ ...newPerson, amount: e.target.value })} placeholder="0.00" inputMode="decimal" aria-label={`New person amount in ${ASSET}`} />
+                      <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">{ASSET}</span>
+                    </div>
+                    <PrimaryButton
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          const cents = parseRUSD(newPerson.amount);
+                          if (!newPerson.name.trim() || !newPerson.address.trim() || cents === null || cents <= 0)
+                            throw new Error("Name, address, and an amount above zero are all needed.");
+                          await api.addPerson(group.id, { name: newPerson.name.trim(), address: newPerson.address.trim(), amountCents: cents }, actor);
+                          setNewPerson({ name: "", address: "", amount: "" });
+                          return `${newPerson.name.trim()} added. They are paid from the next payday.`;
+                        })
+                      }
+                    >
+                      Add person
+                    </PrimaryButton>
+                  </div>
+                </div>
+              </fieldset>
+
+              <div className="border-t border-pine/15 pt-5">
+                <h3 className="text-sm font-bold text-pine-ink">Close the group</h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
+                  Closing stops every future payday. Started paydays and held shares can still be paid and claimed. Type the
+                  group name exactly to confirm.
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <input
+                    className={`${inputCls} flex-1`}
+                    value={closeText}
+                    onChange={(e) => setCloseText(e.target.value)}
+                    placeholder={group.name}
+                    aria-label="Type the group name to close it"
+                  />
+                  <button
+                    disabled={busy || group.status === "closed" || closeText.trim() !== group.name}
+                    onClick={() =>
+                      act(async () => {
+                        await api.closeGroup(group.id, closeText.trim(), actor);
+                        setCloseText("");
+                        return "The group is closed. Payday will not run again.";
+                      })
+                    }
+                    className="press rounded-full border border-pine px-5 py-2.5 text-sm font-bold text-pine hover:bg-pine hover:text-cream disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Close group
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="slips-h">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h2 id="slips-h" className="font-display text-3xl font-black tracking-tight text-pine-ink sm:text-4xl">
+              Payslips
+            </h2>
+            <div className="flex gap-2">
+              {(
+                [
+                  ["all", "Every payslip"],
+                  ["mine", "Your payslips"],
+                ] as const
+              ).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  onClick={() => setSlipTab(tab)}
+                  data-active={slipTab === tab}
+                  aria-pressed={slipTab === tab}
+                  className={`nav-pill rounded-full px-4 py-2 text-sm font-bold ${
+                    slipTab === tab ? "bg-pine text-cream" : "border border-pine/30 text-pine hover:bg-pine/10"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              <GhostButton onClick={() => go(`/proof/${group.id}`)}>Proof</GhostButton>
+            </div>
+          </div>
+          {slipTab === "mine" && !wallet.address && (
+            <p className="mt-4 text-[15px] text-pine-ink/70">
+              Connect your wallet and your payslips will show here. Every payslip is public under
+              the other tab either way.
+            </p>
+          )}
+          {shownSlips.length === 0 ? (
+            <p className="mt-4 text-[15px] text-pine-ink/70">
+              {slipTab === "mine" && wallet.address
+                ? "No payslips for your connected wallet in this group yet."
+                : "No payday has run yet. Payslips appear here the moment one does."}
+            </p>
+          ) : (
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {shownSlips.map((s, i) => (
+                <PayslipCard key={`${slipTab}-${s.id}`} slip={s} animate={justRan} index={i} />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,76 @@
+// Server entrypoint. By default this uses the real Fiber rail against a
+// local fnn node. The fake rail is used only when RABA_RAIL=fake is set on
+// purpose for a local demo with no node, and it says so in the log.
+//
+// Hosted demo wiring, all from the environment:
+// - PORT: the host sets it (Render does), default 8787 locally.
+// - RABA_ASSET_SYMBOL and RABA_ASSET_NOTE: what amounts are really
+//   paid in, shown on /info and /health. Default RUSD. The hosted
+//   demo sets cWBTC with a plain note, because RUSD is not available
+//   yet and no payment here may claim to be RUSD.
+// - RABA_STATIC_DIR: built web app to serve beside the API, so the
+//   hosted demo is one origin. Unset locally, where Vite serves web.
+// - RABA_BOOTSTRAP_STATUS_FILE: small JSON file the bootstrap script
+//   updates while it funds nodes and opens the channel, read fresh
+//   on each health or info call.
+import { readFileSync } from "node:fs";
+import {
+  assetInfoFromEnv,
+  parseBootstrapStatus,
+  type BootstrapStatus,
+} from "./asset.ts";
+import { RabaService } from "./domain.ts";
+import { FiberRail } from "./fiberRail.ts";
+import { createHttpServer } from "./http.ts";
+import { FakeRail, type PaymentRail } from "./rail.ts";
+import { SqliteStore, dataDirFromEnv } from "./store.ts";
+
+const port = Number(process.env.PORT ?? 8787);
+const dataDir = dataDirFromEnv();
+const asset = assetInfoFromEnv();
+
+let rail: PaymentRail;
+if (process.env.RABA_RAIL === "fake") {
+  console.log(
+    "Raba is using the fake payment rail for a local demo. No real payment will be sent.",
+  );
+  rail = new FakeRail();
+} else {
+  rail = FiberRail.fromEnv();
+  console.log(
+    `Raba is using the Fiber rail at ${process.env.FIBER_RPC_URL ?? "http://127.0.0.1:8227"}.`,
+  );
+}
+console.log(`Raba amounts are paid in ${asset.symbol}. ${asset.note}`);
+
+const statusFile = process.env.RABA_BOOTSTRAP_STATUS_FILE?.trim();
+const hostedBootstrap = process.env.RABA_HOSTED_BOOTSTRAP === "1";
+function bootstrapStatus(): BootstrapStatus {
+  if (statusFile) {
+    try {
+      const parsed = parseBootstrapStatus(readFileSync(statusFile, "utf8"));
+      if (parsed) return parsed;
+    } catch {
+      // No file yet, fall through to the starting state below.
+    }
+  }
+  if (hostedBootstrap) {
+    return {
+      state: "starting",
+      detail: "Hosted demo is starting. Nodes and channel are not ready yet.",
+    };
+  }
+  return { state: "local", detail: "Local run, no hosted bootstrap." };
+}
+
+const staticDir = process.env.RABA_STATIC_DIR?.trim() || undefined;
+const service = new RabaService({ rail, store: new SqliteStore(dataDir) });
+const server = createHttpServer(service, {
+  asset,
+  bootstrapStatus,
+  staticDir,
+});
+server.listen(port, () => {
+  console.log(`Raba payday service listening on port ${port}. Data dir: ${dataDir}`);
+  if (staticDir) console.log(`Serving the web app from ${staticDir}.`);
+});

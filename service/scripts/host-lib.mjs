@@ -1,0 +1,326 @@
+// Pure helpers for the hosted demo bootstrap. No dependencies, no
+// secrets in here: keys arrive through environment variables at run
+// time and are written by bootstrap.mjs, never stored in the repo.
+//
+// What the hosted demo pays in, stated plainly: cWBTC, the testnet
+// token proven on Fiber testnet on 14 Dec 2026. RUSD is not available
+// yet, so nothing in the hosted demo may claim a RUSD payment. The
+// type script below is public chain data, not a secret.
+
+export const CWBTC = {
+  symbol: "cWBTC",
+  decimals: 8,
+  typeScript: {
+    code_hash:
+      "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+    hash_type: "type",
+    args: "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+  },
+  // Cell dep from the proven local node config. Public chain data.
+  cellDepTxHash:
+    "0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f",
+  faucetUrl: "https://faucet-cwbtc.ckb.dev",
+};
+
+export const CKB_RPC_URL = "https://testnet.ckbapp.dev/";
+export const CKB_FAUCET_URL = "https://faucet-api.nervos.org/claim_events";
+
+// One payday for the seeded demo group: 1.20 + 0.95 + 0.80 + 0.55 in
+// people, plus a 0.05 runner tip, is 3.55. The channel is funded with
+// 20 and the group with three paydays, 10.65, so the group balance
+// never promises more than the channel can actually pay.
+export const DEMO = {
+  people: [
+    { name: "Ada", amountRUSD: "1.20" },
+    { name: "Bola", amountRUSD: "0.95" },
+    { name: "Chidi", amountRUSD: "0.80" },
+    { name: "Dara", amountRUSD: "0.55" },
+  ],
+  runnerTipRUSD: "0.05",
+  periodSeconds: 120,
+  fundRUSD: "10.65",
+  channelFundingBaseUnits: 2_000_000_000n, // 20 cWBTC
+  // A ready channel must still cover at least one full payday before
+  // the demo group is seeded against it.
+  minChannelLocalBaseUnits: 355_000_000n, // 3.55 cWBTC
+};
+
+// Validate and normalize a CKB private key from the environment.
+// Accepts 64 hex characters with or without a 0x prefix. Returns
+// bare hex, the only plaintext form fnn accepts in its ckb/key file
+// (it refuses a 0x prefix, proven in the local boot test), or null
+// when the shape is wrong. Never log the value, only whether it was
+// present and valid.
+export function normalizeCkbKey(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  const hex = trimmed.startsWith("0x") || trimmed.startsWith("0X")
+    ? trimmed.slice(2)
+    : trimmed;
+  if (!/^[0-9a-fA-F]{64}$/.test(hex)) return null;
+  return hex.toLowerCase();
+}
+
+// --- CKB testnet address from a lock script -------------------------
+// fnn node_info returns default_funding_lock_script but no address.
+// A CKB address is bech32m (hrp "ckt" on testnet) over a payload of
+// format byte 0x00, then code_hash, then one hash_type byte
+// (0 data, 1 type, 2 data1, 4 data2), then args. Implemented here
+// with no dependencies and checked in tests against the known Raba
+// node address from the testnet proof.
+const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+const BECH32M_CONST = 0x2bc830a3;
+
+function bech32Polymod(values) {
+  const generators = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const value of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ value;
+    for (let i = 0; i < 5; i++) {
+      if ((top >>> i) & 1) chk ^= generators[i];
+    }
+  }
+  return chk >>> 0;
+}
+
+function hrpExpand(hrp) {
+  const out = [];
+  for (const ch of hrp) out.push(ch.charCodeAt(0) >>> 5);
+  out.push(0);
+  for (const ch of hrp) out.push(ch.charCodeAt(0) & 31);
+  return out;
+}
+
+function convertBits(data, fromBits, toBits, pad) {
+  let acc = 0;
+  let bits = 0;
+  const out = [];
+  const maxValue = (1 << toBits) - 1;
+  for (const value of data) {
+    acc = (acc << fromBits) | value;
+    bits += fromBits;
+    while (bits >= toBits) {
+      bits -= toBits;
+      out.push((acc >>> bits) & maxValue);
+    }
+  }
+  if (pad) {
+    if (bits > 0) out.push((acc << (toBits - bits)) & maxValue);
+  } else if (bits >= fromBits || ((acc << (toBits - bits)) & maxValue) !== 0) {
+    return null;
+  }
+  return out;
+}
+
+function hexToBytes(hex) {
+  const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
+  if (clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) return null;
+  const bytes = [];
+  for (let i = 0; i < clean.length; i += 2) {
+    bytes.push(parseInt(clean.slice(i, i + 2), 16));
+  }
+  return bytes;
+}
+
+export function ckbTestnetAddress(lockScript) {
+  if (!lockScript || typeof lockScript !== "object") return null;
+  const hashTypeByte = { data: 0, type: 1, data1: 2, data2: 4 }[
+    lockScript.hash_type
+  ];
+  if (hashTypeByte === undefined) return null;
+  const codeHash = hexToBytes(String(lockScript.code_hash ?? ""));
+  const args = hexToBytes(String(lockScript.args ?? "0x"));
+  if (!codeHash || codeHash.length !== 32 || !args) return null;
+  const payload = [0x00, ...codeHash, hashTypeByte, ...args];
+  const data = convertBits(payload, 8, 5, true);
+  const hrp = "ckt";
+  const polymod =
+    bech32Polymod([...hrpExpand(hrp), ...data, 0, 0, 0, 0, 0, 0]) ^
+    BECH32M_CONST;
+  const checksum = [];
+  for (let i = 0; i < 6; i++) checksum.push((polymod >>> (5 * (5 - i))) & 31);
+  return (
+    hrp +
+    "1" +
+    [...data, ...checksum].map((v) => BECH32_CHARSET[v]).join("")
+  );
+}
+
+// --- fnn node config -------------------------------------------------
+// Rendered from the fnn v0.10.1 release testnet config, with the
+// changes the hosted demo needs and no others:
+// - P2P and RPC listen on 127.0.0.1 only. RPC can move money and is
+//   never exposed. P2P stays internal because the demo channel is
+//   between the two nodes in this same container.
+// - CKB RPC points at the public testnet endpoint directly. Render
+//   has direct internet, so no local forwarder is needed here.
+// - cWBTC is added to the UDT whitelist beside RUSD, with its cell
+//   dep, exactly as proven locally. auto_accept_amount covers the
+//   20 cWBTC demo channel so the receiver node accepts it on its own.
+export function renderNodeConfig({ name, rpcPort, p2pPort, ckbRpcUrl }) {
+  return `# Raba hosted demo node config, rendered at boot by bootstrap.mjs.
+# Based on the fnn v0.10.1 release testnet config. Testnet only.
+fiber:
+  listening_addr: "/ip4/127.0.0.1/tcp/${p2pPort}"
+  announced_node_name: "${name}"
+  bootnode_addrs:
+    - "/ip4/54.179.226.154/tcp/8228/p2p/Qmes1EBD4yNo9Ywkfe6eRw9tG1nVNGLDmMud1xJMsoYFKy"
+    - "/ip4/16.163.7.105/tcp/8228/p2p/QmdyQWjPtbK4NWWsvy8s69NGJaQULwgeQDT5ZpNDrTNaeV"
+  announce_listening_addr: false
+  announce_private_addr: true
+  chain: testnet
+  scripts:
+    - name: FundingLock
+      script:
+        code_hash: 0x6c67887fe201ee0c7853f1682c0b77c0e6214044c156c7558269390a8afa6d7c
+        hash_type: type
+        args: 0x
+      cell_deps:
+        - type_id:
+            code_hash: 0x00000000000000000000000000000000000000000000000000545950455f4944
+            hash_type: type
+            args: 0x3cb7c0304fe53f75bb5727e2484d0beae4bd99d979813c6fc97c3cca569f10f6
+        - cell_dep:
+            out_point:
+              tx_hash: 0x12c569a258dd9c5bd99f632bb8314b1263b90921ba31496467580d6b79dd14a7
+              index: 0x0
+            dep_type: code
+    - name: CommitmentLock
+      script:
+        code_hash: 0x740dee83f87c6f309824d8fd3fbdd3c8380ee6fc9acc90b1a748438afcdf81d8
+        hash_type: type
+        args: 0x
+      cell_deps:
+        - type_id:
+            code_hash: 0x00000000000000000000000000000000000000000000000000545950455f4944
+            hash_type: type
+            args: 0xf7e458887495cf70dd30d1543cad47dc1dfe9d874177bf19291e4db478d5751b
+        - cell_dep:
+            out_point:
+              tx_hash: 0x12c569a258dd9c5bd99f632bb8314b1263b90921ba31496467580d6b79dd14a7
+              index: 0x0
+            dep_type: code
+
+rpc:
+  listening_addr: "127.0.0.1:${rpcPort}"
+
+ckb:
+  rpc_url: "${ckbRpcUrl}"
+  udt_whitelist:
+    - name: RUSD
+      script:
+        code_hash: 0x1142755a044bf2ee358cba9f2da187ce928c91cd4dc8692ded0337efa677d21a
+        hash_type: type
+        args: 0x878fcc6f1f08d48e87bb1c3b3d5083f23f8a39c5d5c764f253b55b998526439b
+      cell_deps:
+        - type_id:
+            code_hash: 0x00000000000000000000000000000000000000000000000000545950455f4944
+            hash_type: type
+            args: 0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f
+      auto_accept_amount: 1000000000
+    - name: cWBTC
+      script:
+        code_hash: "${CWBTC.typeScript.code_hash}"
+        hash_type: type
+        args: "^${CWBTC.typeScript.args}$"
+      cell_deps:
+        - cell_dep:
+            out_point:
+              tx_hash: "${CWBTC.cellDepTxHash}"
+              index: "0x0"
+            dep_type: code
+      auto_accept_amount: 2000000000
+
+services:
+  - fiber
+  - rpc
+  - ckb
+`;
+}
+
+// --- channel and balance reading -------------------------------------
+
+export function hexToBigInt(value) {
+  if (typeof value === "string" && value.startsWith("0x")) {
+    return value === "0x" ? 0n : BigInt(value);
+  }
+  if (typeof value === "number") return BigInt(value);
+  return 0n;
+}
+
+function sameTypeScript(a, b) {
+  return (
+    a &&
+    b &&
+    String(a.code_hash).toLowerCase() === String(b.code_hash).toLowerCase() &&
+    a.hash_type === b.hash_type &&
+    String(a.args).toLowerCase() === String(b.args).toLowerCase()
+  );
+}
+
+// The demo channel is a cWBTC channel from payer to the receiver
+// (demo crew) node. Returns the ready one with enough local balance,
+// a pending one still opening, or null when none exists yet. A ready
+// channel drained below one payday does not count as ready, the
+// bootstrap opens a fresh one beside it.
+export function findDemoChannel(channels, receiverPubkey) {
+  const mine = (Array.isArray(channels) ? channels : []).filter(
+    (channel) =>
+      channel.pubkey === receiverPubkey &&
+      sameTypeScript(channel.funding_udt_type_script, CWBTC.typeScript),
+  );
+  const ready = mine.find(
+    (channel) =>
+      channel.state?.state_name === "ChannelReady" &&
+      hexToBigInt(channel.local_balance) >= DEMO.minChannelLocalBaseUnits,
+  );
+  if (ready) return { kind: "ready", channel: ready };
+  const pending = mine.find((channel) => {
+    const state = String(channel.state?.state_name ?? "");
+    return state !== "ChannelReady" && !/closed|failed/i.test(state);
+  });
+  if (pending) return { kind: "pending", channel: pending };
+  return { kind: "none", channel: null };
+}
+
+// Sum a UDT balance from CKB get_cells objects. The amount is a
+// little endian u128 in the first 16 bytes of output_data.
+export function udtBalanceFromCells(objects) {
+  let total = 0n;
+  for (const object of Array.isArray(objects) ? objects : []) {
+    const data = String(object.output_data ?? "0x").slice(2);
+    if (data.length < 32) continue;
+    let value = 0n;
+    for (let i = 15; i >= 0; i--) {
+      value = (value << 8n) | BigInt(parseInt(data.slice(i * 2, i * 2 + 2), 16));
+    }
+    total += value;
+  }
+  return total;
+}
+
+// --- demo group seed ---------------------------------------------------
+// Seeded through the service API only, and only when no group exists,
+// so a warm restart never reseeds over real demo history. Every
+// person pays to the receiver (demo crew) node pubkey, so keysend
+// pays for real over the demo channel. No CKB address is set per
+// person: a CKB address belongs to one person in a group, while one
+// node may receive for several named people. Amount fields keep the API
+// names (amountRUSD) because that is the API shape, while /info and
+// the note say plainly the hosted demo pays cWBTC, not RUSD.
+export function demoGroupPayload({ employerAddress, receiverPubkey, now }) {
+  return {
+    name: "Demo crew",
+    employer: employerAddress,
+    periodSeconds: DEMO.periodSeconds,
+    firstPaydayAt: now + 60_000,
+    runnerTipRUSD: DEMO.runnerTipRUSD,
+    people: DEMO.people.map((person) => ({
+      name: person.name,
+      payeeLabel: "Demo crew node",
+      payeeNodePubkey: receiverPubkey,
+      amountRUSD: person.amountRUSD,
+    })),
+  };
+}

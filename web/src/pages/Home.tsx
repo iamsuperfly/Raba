@@ -1,0 +1,242 @@
+import React from "react";
+import { api, type Group, type Payslip } from "../api";
+import { Countdown, GhostButton, Notice, PayslipCard, Stamp, go } from "../components/ui";
+import { ASSET, countdownParts, periodLabel, rusd, shortAddress, useNow } from "../lib";
+import { useWallet } from "../wallet";
+
+export default function Home() {
+  const wallet = useWallet();
+  const now = useNow(500);
+  const [group, setGroup] = React.useState<Group | null>(null);
+  const [payslips, setPayslips] = React.useState<Payslip[]>([]);
+  const [others, setOthers] = React.useState<Group[]>([]);
+  const [message, setMessage] = React.useState<{ kind: "good" | "plain"; text: string } | null>(null);
+  const [running, setRunning] = React.useState(false);
+  const [justRan, setJustRan] = React.useState(false);
+
+  const load = React.useCallback(async () => {
+    const { groups } = await api.listGroups();
+    if (groups.length === 0) return;
+    const first = groups[0];
+    const detail = await api.getGroup(first.id);
+    setGroup(detail.group);
+    setPayslips(detail.payslips);
+    setOthers(groups.slice(1));
+  }, []);
+
+  React.useEffect(() => {
+    load().catch(() => setMessage({ kind: "plain", text: "The group could not be loaded. Reload the page to try again." }));
+  }, [load]);
+
+  const run = async () => {
+    if (!group || running) return;
+    setRunning(true);
+    setMessage(null);
+    try {
+      const result = await api.runPayday(group.id, wallet.address ?? "");
+      if (!result.ok) {
+        setMessage({ kind: "plain", text: result.reason ?? "Payday could not run." });
+      } else {
+        setJustRan(true);
+        const paid = result.payslips.filter((s) => s.status === "paid").length;
+        const held = result.payslips.filter((s) => s.status === "held").length;
+        setMessage({
+          kind: "good",
+          text: `Payday ran. ${paid} ${paid === 1 ? "person was" : "people were"} paid${held ? `, ${held} share${held === 1 ? " is" : "s are"} held safe to claim` : ""}. Runner tip: ${rusd(result.tipCents)} ${ASSET}. Run it again and it will be refused, because nobody gets paid twice.`,
+        });
+      }
+      await load();
+    } catch (e) {
+      setMessage({ kind: "plain", text: e instanceof Error ? e.message : "Payday could not run." });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const lastPeriod = payslips.length ? Math.max(...payslips.map((s) => s.periodIndex)) : 0;
+  const lastSlips = payslips.filter((s) => s.periodIndex === lastPeriod && s.status !== "claimed");
+  const due = group ? countdownParts(group.nextPaydayAt, now).due && group.status === "open" : false;
+
+  return (
+    <main>
+      <section className="ledger-bg">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 pb-14 pt-6 sm:px-6 lg:grid-cols-[1fr_1.15fr] lg:gap-14 lg:pt-16">
+          <div className="order-2 flex flex-col justify-center lg:order-1">
+            <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">
+              Scheduled payday · Fiber testnet · {ASSET}
+            </p>
+            <h1 className="mt-4 font-display text-[52px] font-black leading-[0.98] tracking-tight text-pine-ink sm:text-[76px]">
+              Payday that
+              <br />
+              <span className="italic text-pine">runs itself.</span>
+            </h1>
+            <p className="mt-5 max-w-md text-lg leading-relaxed text-pine-ink/75">
+              Put your group and their amounts in once. Fund it. When payday lands, anyone can press
+              one button and everyone is paid, once, in order, with a payslip to prove it.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <button
+                onClick={() => go("/create")}
+                className="press rounded-full bg-pine px-6 py-3 text-[15px] font-bold text-cream shadow-[0_3px_0_#00291b] hover:bg-pine-deep"
+              >
+                Create your group
+              </button>
+              <GhostButton onClick={() => go("/docs")}>How it works</GhostButton>
+            </div>
+            <dl className="mt-10 grid max-w-md grid-cols-3 gap-4 border-t border-pine/20 pt-5">
+              {[
+                ["1 to 100", "people per group"],
+                ["60 sec", "shortest period"],
+                ["Once", "never paid twice"],
+              ].map(([v, k]) => (
+                <div key={k}>
+                  <dt className="sr-only">{k}</dt>
+                  <dd className="font-display text-2xl font-black text-pine">{v}</dd>
+                  <dd className="text-[13px] text-pine-ink/65">{k}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div className="dark-ledger card-lift relative order-1 overflow-hidden rounded-[28px] bg-pine p-6 text-cream shadow-[0_24px_60px_-24px_rgba(0,41,27,0.55)] sm:p-8 lg:order-2">
+            {!group ? (
+              <p className="py-20 text-center font-mono text-sm text-cream/70">Loading the live group...</p>
+            ) : (
+              <div className="relative">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
+                      <span className="live-dot inline-block h-2 w-2 rounded-full bg-cream" />
+                      Live group · {periodLabel(group.periodSeconds)}
+                    </p>
+                    <h2 className="mt-2 font-display text-4xl font-black leading-none sm:text-5xl">{group.name}</h2>
+                  </div>
+                  <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
+                </div>
+
+                <div className="mt-7 flex flex-wrap items-end justify-between gap-4 border-y border-cream/20 py-5">
+                  <div>
+                    <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
+                      {due ? "Payday is due" : "Next payday in"}
+                    </p>
+                    <Countdown targetIso={group.nextPaydayAt} big />
+                  </div>
+                  <div className="text-left sm:text-right">
+                    <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Balance covers</p>
+                    <p className="font-display text-4xl font-black leading-none">
+                      {group.runwayPaydays} <span className="text-xl font-bold">paydays</span>
+                    </p>
+                    <p className="mt-1 font-mono text-sm text-cream/75">
+                      {rusd(group.balanceCents)} {ASSET} in the group
+                    </p>
+                  </div>
+                </div>
+
+                <ul className="divide-y divide-cream/15">
+                  {group.people.filter((p) => p.active).map((p) => (
+                    <li key={p.id} className="flex items-baseline gap-3 py-3">
+                      <span className="min-w-0 flex-1 truncate font-display text-lg font-bold">{p.name}</span>
+                      <span className="hidden font-mono text-[11px] text-cream/55 sm:inline" title={p.address}>
+                        {shortAddress(p.address)}
+                      </span>
+                      {p.heldCents > 0 && (
+                        <span className="whitespace-nowrap rounded-full border border-cream/50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                          <span className="hidden sm:inline">{rusd(p.heldCents)} </span>held
+                        </span>
+                      )}
+                      <span className="ml-auto whitespace-nowrap font-mono text-lg font-bold tabular-nums">
+                        {rusd(p.amountCents)} <span className="text-xs font-semibold text-cream/70">{ASSET}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <button
+                    onClick={run}
+                    disabled={running}
+                    className="press shrink-0 whitespace-nowrap rounded-full bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[0_3px_0_rgba(0,41,27,0.6)] hover:bg-cream-3 disabled:opacity-60"
+                  >
+                    {running ? "Running payday..." : "Run payday"}
+                  </button>
+                  <p className="text-sm leading-snug text-cream/75">
+                    Anyone can run it. Runner tip {rusd(group.runnerTipCents)} {ASSET}.
+                    {!wallet.address && " No wallet needed to look around."}
+                  </p>
+                  <button
+                    onClick={() => go(`/group/${group.id}`)}
+                    className="whitespace-nowrap text-sm font-bold text-cream underline decoration-cream/40 underline-offset-4 hover:decoration-cream sm:ml-auto"
+                  >
+                    Open group
+                  </button>
+                </div>
+                {message && (
+                  <div className="mt-4">
+                    <Notice kind={message.kind}>{message.text}</Notice>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {lastSlips.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h2 className="font-display text-3xl font-black tracking-tight text-pine-ink sm:text-4xl">
+              Last payday, payslip by payslip
+            </h2>
+            <button
+              onClick={() => group && go(`/proof/${group.id}`)}
+              className="text-sm font-bold text-pine underline decoration-pine/40 underline-offset-4 hover:decoration-pine"
+            >
+              Check every cent on the proof page
+            </button>
+          </div>
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {lastSlips.map((s, i) => (
+              <PayslipCard key={s.id} slip={s} animate={justRan} index={i} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="border-y border-pine/15 bg-pine-mist/60">
+        <div className="stagger mx-auto grid max-w-7xl gap-8 px-4 py-14 sm:px-6 md:grid-cols-3">
+          {[
+            ["1. Set the group", "Names, wallet addresses or node identities, amounts, and how often payday lands. Two minutes or two weeks, your call."],
+            ["2. Fund it once", "Money owed for the next payday is set aside. Held shares stay safe. Only the free balance can come back out."],
+            ["3. Anyone runs payday", "When the time lands, one press pays everyone once, in order. Press again and it is refused. Payslips prove the rest."],
+          ].map(([title, body]) => (
+            <article key={title}>
+              <h3 className="font-display text-2xl font-black text-pine">{title}</h3>
+              <p className="mt-2 leading-relaxed text-pine-ink/75">{body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {others.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+          <h2 className="font-display text-3xl font-black tracking-tight text-pine-ink">More groups</h2>
+          <ul className="mt-5 divide-y divide-pine/15 border-y border-pine/15">
+            {others.map((g) => (
+              <li key={g.id}>
+                <button onClick={() => go(`/group/${g.id}`)} className="group-row flex w-full flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg px-2 py-4 text-left">
+                  <span className="font-display text-xl font-bold text-pine-ink">{g.name}</span>
+                  <span className="text-sm text-pine-ink/60">
+                    {g.people.filter((p) => p.active).length} people · {periodLabel(g.periodSeconds)}
+                  </span>
+                  <span className="ml-auto font-mono text-sm font-bold text-pine">
+                    {rusd(g.totalPerPeriodCents)} {ASSET} per payday
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </main>
+  );
+}

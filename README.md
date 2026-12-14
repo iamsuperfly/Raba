@@ -1,0 +1,185 @@
+# Raba
+
+Payday that runs itself. An employer puts a group and their amounts in once,
+funds it, and when payday lands anyone can press one button and everyone is
+paid, once, in order, with a payslip to prove it.
+
+Raba is scheduled payday on Fiber testnet (CKB testnet, Aggron), with amounts
+in RUSD. The runner who presses Run payday earns a small tip, so payday does
+not wait for the employer to be online.
+
+## The two minute judge path
+
+1. Open the app. A live payday group is on the first screen, with its people,
+   amounts, countdown to the next payday, and how many paydays the balance
+   covers. No wallet is needed to look.
+2. Press Run payday. If a payday is due, everyone is paid and each payslip is
+   stamped PAID, or HELD if that share could not be delivered. If no payday
+   is due, Raba refuses in plain words and nothing is signed.
+3. Press it again. The same period can never be paid twice, and the refusal
+   says so.
+4. Open the proof page. It re-checks the group: everyone paid once and in
+   order, every payslip matches a payment record, every cent is accounted
+   for, and a second run right now would be refused. The ledger lists every
+   movement, and runners are marked ours or outside.
+5. Create your own group with a 2 minute period, fund it, and run it yourself.
+
+## What is working, proven on Fiber testnet
+
+Real payments settled on Fiber testnet on 14 Dec 2026, verified on both
+sides (sender payment status Success, receiver invoice status Paid, channel
+balances moved by the exact amounts):
+
+- Direct CKB payment between two Raba nodes, 1 CKB, fee 0.
+  Payment hash `0x6f1b0b93338e909f1944aa3c491a2708bb28f23406bc2257df2cebfd02c36ef2`.
+  Channel funding transaction
+  [0xf91ee1df](https://explorer.nervos.org/aggron/transaction/0xf91ee1df53f2fe63a1c66f845cbf39066efd321cbe90ac7dd33cb73ddaecf1ec).
+- Multi-hop CKB payment routed through the public testnet relay, 1 CKB,
+  fee 0.005 CKB.
+  Payment hash `0x559e391d937f3f3b365e888be97fb4caa29c1bc58a361e0b563680c142f079f8`.
+- Token payment over a direct cWBTC channel, 1 cWBTC, fee 0.
+  Payment hash `0xe30b0e72dbccb8dcf7c5f95000ce8d279faf301dae373b64c457dc82d51e0835`.
+  Channel funding transaction
+  [0x8c934c7c](https://explorer.nervos.org/aggron/transaction/0x8c934c7ce20c018e77975a6172fcc2d3a37ba4c92c47a5a58c2d3bf413215330).
+- A payday run from the Raba service itself, paying a person by keysend over
+  the token channel, 0.01 token units, fee 0, payslip recorded as paid, and
+  a second run for the same period refused.
+  Payment hash `0x4f6b513d297588559e4f99b81b9ee097cdb816f3556c6f6c08d1072fd9838b9b`.
+
+The Raba node address on CKB testnet is
+`ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq0fqmqzj6tzdvr57uap804k2lg4w8lzg4s9yey2x`.
+
+## What is not proven yet, stated plainly
+
+- RUSD payments. RUSD is the dollar asset for payday amounts, and the service
+  takes its type script from configuration, but no testnet RUSD was available
+  during this build, so no RUSD channel or payment is claimed. Token rails
+  are proven with cWBTC, a testnet token with the same 8 decimals.
+- Mainnet. Everything here is testnet, with testnet funds that have no real
+  value.
+- Paying a person who only has a wallet address and no Fiber node. Keysend
+  needs a node pubkey and invoice payment needs an invoice from the receiver.
+  A share that cannot be delivered is held for that person to claim.
+- Channel close and fund recovery, long-running stability, and concurrent
+  payments at scale.
+- Employer identity in this build is address based: the caller states an
+  address and the service compares it. Signature verification is the
+  production step. Funding credits the group when the fund call is made, a
+  production build must match each credit to a settled incoming payment.
+- Not audited. Amounts, addresses, payslips and the ledger are public to
+  anyone who can reach the service.
+
+## How it works
+
+- `service/` is the payday rules engine and HTTP API. It enforces exactly
+  once per period, missed periods oldest first, held shares, owed money that
+  the employer cannot withdraw, free balance withdrawal only, people changes
+  only between paydays, close with started paydays still running, and
+  two-step employer handover. It pays through a local Fiber node (fnn)
+  JSON-RPC endpoint. 34 tests cover the rules, including concurrent runs.
+- `web/` is the app: home with the live group, create group, group page with
+  employer panel and payslips, proof page, docs. Wallet connect is JoyID
+  Passkey first and MetaMask second through CCC on CKB testnet. Every page is
+  readable with no wallet connected. If the service is unreachable the app
+  shows clearly labelled demo data, never presented as live.
+
+Fiber is used for the payments themselves: channels are opened on CKB
+testnet, payday payments move off chain through those channels instantly and
+at near zero fee, and each payment hash is recorded on the payslip. Repeated
+small payments to the same people on a schedule is exactly what payment
+channels are for: open once, pay every period.
+
+## Run it locally
+
+Service (Node 24):
+
+```sh
+cd service
+npm install
+npm test
+npm start
+```
+
+By default the service talks to a Fiber node at `http://127.0.0.1:8227`.
+Set the RUSD type script through environment variables, see
+`service/.env.example` for names. For a local demo with no node, set
+`RABA_RAIL=fake` on purpose, payments then succeed on a test rail that sends
+nothing real, and the log says so plainly.
+
+Web:
+
+```sh
+cd web
+npm install
+npm run dev
+```
+
+The app talks to the service at `VITE_RABA_API_URL`, default
+`http://127.0.0.1:8787`.
+
+## Hosted demo
+
+One free Render Docker web service runs the whole demo: the Raba
+service on the public port, a payer Fiber node and a receiver (demo
+crew) Fiber node on localhost inside the same container, and the
+built web app served beside the API so the demo is one origin. The
+blueprint is `render.yaml`, the image is the root `Dockerfile`, and
+`service/scripts/bootstrap.mjs` starts and supervises the three
+processes.
+
+The hosted demo pays cWBTC on Fiber testnet, for real, over a real
+channel between the two nodes. RUSD is not available yet, so no
+payment in the hosted demo is RUSD and nothing claims it is. The
+service says so plainly at `GET /info`, with the asset symbol and a
+note from `RABA_ASSET_SYMBOL` and `RABA_ASSET_NOTE`, and `GET
+/health` reports the same symbol plus the bootstrap state.
+
+On every cold boot the bootstrap, in the background while health
+already answers:
+
+1. Writes the two node keys from environment variables
+   (`RABA_PAYER_CKB_KEY`, `RABA_RECEIVER_CKB_KEY`, plus
+   `FIBER_SECRET_KEY_PASSWORD`), mode 600, inside the container only.
+   No key is in the repo or the image, and the service process never
+   receives them.
+2. Starts both fnn v0.10.1 nodes (binary downloaded in the image
+   build from the official release, checked by sha256) with RPC and
+   P2P on 127.0.0.1 only, CKB RPC at the public testnet endpoint,
+   and cWBTC added to the UDT whitelist beside RUSD.
+3. Checks balances and claims from the testnet faucets only if low:
+   10,000 CKB per node and 100 cWBTC for the payer.
+4. Connects the two nodes and opens a 20 cWBTC channel from payer to
+   receiver if none is ready, then waits for ChannelReady.
+5. Seeds the demo crew group through the service API only if no group
+   exists: four people at 1.20, 0.95, 0.80 and 0.55, a 0.05 runner
+   tip, a 120 second period, funded for three paydays (10.65), which
+   the 20 cWBTC channel can always pay. Every person pays to the demo
+   crew node, so keysend settles for real.
+
+Free hosting spins down when idle and its filesystem is ephemeral,
+so a cold wake takes a few minutes to fund, open the channel and
+seed again, and `/health` says bootstrapping until it is ready.
+Testnet funds locked in a channel from a wiped boot cannot be
+recovered without its state, the faucets refill the demo. That is
+fine for testnet, and it is the main limit of the free tier setup.
+
+To deploy: create the service from `render.yaml` on Render, set the
+three secret environment variables named above on Render, and deploy.
+Everything else, including the public cWBTC type script, is already
+in the blueprint. Auto deploy is off, so a push never restarts the
+demo by surprise.
+
+## Rules in plain words
+
+- 1 to 100 people per group, period from 60 seconds to 366 days, runner tip
+  0 to 10 RUSD.
+- Anyone can run a due payday and earn the tip. Each person is paid exactly
+  once per period, in order. Missed periods are paid oldest first, one per
+  run.
+- A failed share is held for that person only to claim. Everyone else is
+  still paid.
+- Owed money for a started period cannot be withdrawn. Only free balance
+  can.
+- People can be added, changed or removed only when no started period is
+  unpaid. Closing a group stops future periods, started paydays still run.
+- Employer handover takes two steps: start, then accept.
