@@ -1,0 +1,1 @@
+{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"cd web && npm run build","env":{"VITE_RABA_API_URL":"https://raba-f3zj.onrender.com","VITE_RABA_ASSET_SYMBOL":"cWBTC"},"framework":null,"installCommand":"cd web && npm install","outputDirectory":"web/dist"}
