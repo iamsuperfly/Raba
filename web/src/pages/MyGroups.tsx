@@ -1,6 +1,6 @@
 import React from "react";
 import { api, type Group, type HeldSlip, type WalletInfo } from "../api";
-import { Countdown, Notice, PrimaryButton, Stamp, go } from "../components/ui";
+import { Countdown, Notice, PrimaryButton, go } from "../components/ui";
 import { ASSET, periodLabel, rusd, shortAddress } from "../lib";
 import { useWallet } from "../wallet";
 
@@ -8,10 +8,12 @@ export function ClaimPanel({
   groupsCount,
   heldCount,
   heldCents,
+  compact = false,
 }: {
   groupsCount?: number;
   heldCount?: number;
   heldCents?: number;
+  compact?: boolean;
 } = {}) {
   const wallet = useWallet();
   const [info, setInfo] = React.useState<WalletInfo | null>(null);
@@ -67,13 +69,13 @@ export function ClaimPanel({
   };
 
   return (
-    <div className="border-2 border-pine-ink bg-white p-5 shadow-[6px_6px_0_#02120b]">
+    <div className={`border-2 border-pine-ink bg-white shadow-[6px_6px_0_#02120b] ${compact ? "p-4" : "p-5"}`}>
       <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-pine">Your wallet</p>
-      <h2 className="mt-2 font-display text-3xl font-black uppercase text-pine-ink">
+      <h2 className={`mt-1 font-display font-black uppercase text-pine-ink ${compact ? "text-2xl" : "text-3xl"}`}>
         {info ? `${rusd(info.balanceCents)} ${ASSET}` : "Claim test dollars"}
       </h2>
       {info && (
-        <dl className="mt-4 grid grid-cols-2 gap-px border-2 border-pine-ink bg-pine-ink text-sm">
+        <dl className={`mt-3 grid gap-px border-2 border-pine-ink bg-pine-ink text-sm ${compact ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"}`}>
           {[
             ["Wallet", shortAddress(wallet.address)],
             ["On chain", `${rusd(info.onChainCents)} ${ASSET}`],
@@ -104,11 +106,13 @@ export function ClaimPanel({
           ))}
         </dl>
       )}
-      <p className="mt-2 leading-relaxed text-pine-ink/75">
-        Wallet {ASSET} balance on chain, read live from your wallet cells, minus {ASSET} already
-        committed to your groups. Claim 10001 test {ASSET} once every 24 hours, sent on chain to
-        your wallet. Test money only, not RUSD and not USDC.
-      </p>
+      {!compact && (
+        <p className="mt-2 leading-relaxed text-pine-ink/75">
+          Wallet {ASSET} balance on chain, read live from your wallet cells, minus {ASSET} already
+          committed to your groups. Claim 10001 test {ASSET} once every 24 hours, sent on chain to
+          your wallet. Test money only, not RUSD and not USDC.
+        </p>
+      )}
       {info && !info.canClaim && info.nextClaimAt && (
         <p className="mt-2 text-sm font-bold text-pine">
           Next claim after {new Date(info.nextClaimAt).toLocaleString()}.
@@ -170,34 +174,6 @@ export default function MyGroups() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const run = async (group: Group) => {
-    setBusyId(group.id);
-    setError(null);
-    try {
-      const result = await api.runPayday(group.id, wallet.address ?? "");
-      if (!result.ok) setError(result.reason);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Payday could not run.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const toggleAuto = async (group: Group) => {
-    if (!wallet.address) return;
-    setBusyId(group.id);
-    setError(null);
-    try {
-      await api.setAutoRun(group.id, !group.autoRun, wallet.address, wallet.signMessage);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Auto-run could not be changed.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   const claimSlip = async (slip: HeldSlip) => {
     if (!wallet.address) return;
     setBusyId(slip.id);
@@ -212,47 +188,57 @@ export default function MyGroups() {
     }
   };
 
+  const [query, setQuery] = React.useState("");
+  const [sort, setSort] = React.useState<"next" | "name" | "balance" | "covers">("next");
+  const shownGroups = groups
+    .filter((g) => g.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) =>
+      sort === "name" ? a.name.localeCompare(b.name)
+      : sort === "balance" ? b.balanceCents - a.balanceCents
+      : sort === "covers" ? b.runwayPaydays - a.runwayPaydays
+      : a.nextPaydayAt.localeCompare(b.nextPaydayAt),
+    );
+
   return (
     <main className="ledger-bg">
-      <div className="mx-auto max-w-[1240px] px-4 py-10">
-        <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">My Groups</p>
-        <h1 className="mt-3 font-display text-5xl font-black uppercase tracking-tight text-pine-ink sm:text-6xl">
-          Your payday, <span className="italic text-pine">your wallet.</span>
-        </h1>
-        <p className="mt-4 max-w-2xl text-lg leading-relaxed text-pine-ink/75">
-          Payday runs automatically when the countdown lands. Free balance covers means future
-          paydays beyond money already owed or held, same in every browser. No money is pulled
-          from your wallet automatically.
-        </p>
+      <div className="mx-auto max-w-[1240px] px-4 pb-28 pt-6 md:pb-10">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">My Groups</p>
+            <h1 className="mt-1 font-display text-4xl font-black uppercase tracking-tight text-pine-ink">
+              Your payday, <span className="italic text-pine">your wallet.</span>
+            </h1>
+          </div>
+          <PrimaryButton onClick={() => go("/create")} className="px-5 py-2.5">
+            Create group
+          </PrimaryButton>
+        </div>
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+        <div className="mt-5">
           <ClaimPanel
+            compact
             groupsCount={groups.length}
             heldCount={held.length}
             heldCents={held.reduce((sum, slip) => sum + slip.amountCents, 0)}
           />
-          <section className="border-2 border-pine-ink bg-pine p-5 text-cream shadow-[6px_6px_0_#02120b]">
-            <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
-              Held for you
-            </p>
-            <h2 className="mt-2 font-display text-3xl font-black uppercase">
-              Tips and shares to claim
+        </div>
+
+        {held.length > 0 && (
+          <section className="mt-4 border-2 border-pine-ink bg-pine p-4 text-cream shadow-[6px_6px_0_#02120b]">
+            <h2 className="text-sm font-extrabold uppercase tracking-[0.14em]">
+              Held for you: {held.length} to claim
             </h2>
-            {!wallet.address && <p className="mt-3 text-cream/80">Connect a wallet to see held tips and shares.</p>}
-            {wallet.address && held.length === 0 && (
-              <p className="mt-3 text-cream/80">Nothing held for this wallet right now.</p>
-            )}
-            <ul className="mt-4 space-y-3">
+            <ul className="mt-3 space-y-2">
               {held.map((slip) => (
-                <li key={slip.id} className="flex flex-wrap items-center justify-between gap-3 border border-cream/40 bg-pine-ink/30 p-3">
-                  <span>
+                <li key={slip.id} className="flex flex-wrap items-center justify-between gap-3 border border-cream/40 bg-pine-ink/30 px-3 py-2">
+                  <span className="text-sm">
                     <strong>{slip.personName}</strong> · payday {slip.periodIndex} ·{" "}
                     <span className="font-mono font-bold">{rusd(slip.amountCents)} {ASSET}</span>
                   </span>
                   <button
                     onClick={() => void claimSlip(slip)}
                     disabled={busyId === slip.id}
-                    className="press bg-cream px-4 py-2 text-sm font-black text-pine-ink disabled:opacity-50"
+                    className="press bg-cream px-3 py-1.5 text-sm font-black text-pine-ink disabled:opacity-50"
                   >
                     {busyId === slip.id ? "Claiming..." : "Claim on chain"}
                   </button>
@@ -260,102 +246,91 @@ export default function MyGroups() {
               ))}
             </ul>
           </section>
-        </div>
+        )}
 
         {error && (
-          <div className="mt-6">
+          <div className="mt-4">
             <Notice kind="plain">{error}</Notice>
           </div>
         )}
-        {loading && <p className="mt-8 font-bold text-pine">Loading your groups...</p>}
+
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <h2 className="font-display text-2xl font-black uppercase text-pine-ink">
+            Groups ({groups.length})
+          </h2>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search groups"
+            aria-label="Search groups"
+            className="min-w-[180px] flex-1 border-2 border-pine-ink bg-white px-3 py-2 text-sm font-semibold sm:max-w-xs"
+          />
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as typeof sort)}
+            aria-label="Sort groups"
+            className="border-2 border-pine-ink bg-white px-3 py-2 text-sm font-bold"
+          >
+            <option value="next">Next payday first</option>
+            <option value="name">Name</option>
+            <option value="balance">Balance</option>
+            <option value="covers">Paydays covered</option>
+          </select>
+        </div>
+
+        {loading && <p className="mt-4 font-bold text-pine">Loading your groups...</p>}
         {wallet.address && !loading && groups.length === 0 && (
-          <div className="mt-8 border-2 border-dashed border-pine-ink bg-white p-8 text-center">
-            <p className="font-display text-3xl font-black uppercase text-pine-ink">No groups yet</p>
-            <p className="mx-auto mt-2 max-w-md text-pine-ink/70">
-              Claim test {ASSET}, create a group, fund it from your wallet balance on chain, then watch the
-              countdown here.
+          <div className="mt-4 border-2 border-dashed border-pine-ink bg-white p-6 text-center">
+            <p className="font-display text-2xl font-black uppercase text-pine-ink">No groups yet</p>
+            <p className="mx-auto mt-1 max-w-md text-pine-ink/70">
+              Claim test {ASSET}, create a group, fund it, then watch the countdown here.
             </p>
-            <PrimaryButton onClick={() => go("/create")} className="mt-5 px-6 py-3">
-              Create my group
-            </PrimaryButton>
           </div>
         )}
+        {wallet.address && !loading && groups.length > 0 && shownGroups.length === 0 && (
+          <p className="mt-4 font-semibold text-pine-ink/70">No group matches that search.</p>
+        )}
 
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
-          {groups.map((group) => (
-            <article key={group.id} className="card-lift border-2 border-pine-ink bg-white p-5 shadow-[6px_6px_0_#02120b]">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-3xl font-black uppercase leading-tight text-pine-ink">
-                    {group.name}
-                  </h2>
-                  <p className="mt-1 text-sm font-semibold text-pine-ink/65">
-                    Every {periodLabel(group.periodSeconds)} · {group.people.length}{" "}
-                    {group.people.length === 1 ? "person" : "people"}
-                  </p>
-                </div>
-                <Stamp>{group.status === "closed" ? "CLOSED" : "OPEN"}</Stamp>
-              </div>
-              <div className="mt-5 bg-pine p-4 text-cream">
-                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-cream/70">
-                  Next payday
+        <div className="mt-4 space-y-3">
+          {shownGroups.map((group) => (
+            <article
+              key={group.id}
+              className="flex flex-wrap items-center gap-x-5 gap-y-2 border-2 border-pine-ink bg-white px-4 py-3 shadow-[4px_4px_0_#02120b]"
+            >
+              <div className="min-w-[160px] flex-1">
+                <h3 className="truncate font-display text-xl font-black uppercase leading-tight text-pine-ink">
+                  {group.name}
+                </h3>
+                <p className="text-xs font-semibold text-pine-ink/60">
+                  Every {periodLabel(group.periodSeconds)} · {group.people.length}{" "}
+                  {group.people.length === 1 ? "person" : "people"} ·{" "}
+                  {group.status === "closed" ? "Closed" : "Open"}
                 </p>
+              </div>
+              <div className="text-sm">
+                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Next payday</span>
                 <Countdown targetIso={group.nextPaydayAt} />
               </div>
-              <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-                <div className="border border-pine-ink bg-cream p-3">
-                  <dt className="text-[11px] font-bold uppercase text-pine-ink/60">Balance</dt>
-                  <dd className="font-mono font-black">{rusd(group.balanceCents)} {ASSET}</dd>
-                </div>
-                <div className="border border-pine-ink bg-cream p-3">
-                  <dt className="text-[11px] font-bold uppercase text-pine-ink/60">Free covers</dt>
-                  <dd className="font-mono font-black">{group.runwayPaydays} paydays</dd>
-                </div>
-                <div className="border border-pine-ink bg-cream p-3">
-                  <dt className="text-[11px] font-bold uppercase text-pine-ink/60">Held</dt>
-                  <dd className="font-mono font-black">{rusd(group.heldCents)} {ASSET}</dd>
-                </div>
-              </dl>
-              <p className="mt-3 text-sm font-bold text-pine-ink">
-                Auto-run {group.autoRun ? "on, pays itself" : "off, manual only"} ·{" "}
-                {group.owedPeriods} period{group.owedPeriods === 1 ? "" : "s"} owed · next payday{" "}
-                {new Date(group.nextPaydayAt).toLocaleString()}
-              </p>
-              {group.runwayPaydays < 3 && group.status === "open" && (
-                <p className="mt-3 border border-pine-ink bg-cream p-3 text-sm font-bold text-pine-ink">
-                  Free balance covers under 3 future paydays. Top up from wallet {ASSET} before
-                  balance runs out. If a payday starts short, shares are held and owed, never auto
-                  debited.
-                </p>
-              )}
-              <div className="mt-4 flex flex-wrap gap-3">
-                <PrimaryButton
-                  onClick={() => void run(group)}
-                  disabled={busyId === group.id || group.owedPeriods === 0}
-                  className="px-5 py-2.5"
-                >
-                  {busyId === group.id ? "Running..." : group.owedPeriods > 0 ? "Run payday" : "Not due yet"}
-                </PrimaryButton>
-                <button
-                  onClick={() => void toggleAuto(group)}
-                  disabled={busyId === group.id}
-                  className="press border-2 border-pine-ink bg-cream px-5 py-2.5 font-bold text-pine-ink shadow-[4px_4px_0_#02120b] disabled:opacity-50"
-                >
-                  Auto-run {group.autoRun ? "on" : "off"}
-                </button>
-                <button
-                  onClick={() => go(`/group/${group.id}`)}
-                  className="press border-2 border-pine-ink bg-white px-5 py-2.5 font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
-                >
-                  Open group
-                </button>
-                <button
-                  onClick={() => go(`/proof/${group.id}`)}
-                  className="press border-2 border-pine-ink bg-cream px-5 py-2.5 font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
-                >
-                  Proof
-                </button>
+              <div className="text-sm">
+                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Balance</span>
+                <span className="font-mono font-black">{rusd(group.balanceCents)} {ASSET}</span>
               </div>
+              <div className="text-sm">
+                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Covers</span>
+                <span className={`font-mono font-black ${group.runwayPaydays < 3 && group.status === "open" ? "text-red-700" : ""}`}>
+                  {group.runwayPaydays} paydays
+                </span>
+              </div>
+              <div className="text-sm">
+                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Auto-run</span>
+                <span className="font-bold">{group.autoRun ? "On" : "Off"}{group.owedPeriods > 0 ? ` · ${group.owedPeriods} owed` : ""}</span>
+              </div>
+              <button
+                onClick={() => go(`/group/${group.id}`)}
+                className="press ml-auto border-2 border-pine-ink bg-pine px-4 py-2 text-sm font-black text-cream shadow-[3px_3px_0_#02120b]"
+              >
+                Open
+              </button>
             </article>
           ))}
         </div>
