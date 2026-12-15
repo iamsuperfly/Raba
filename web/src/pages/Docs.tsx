@@ -164,7 +164,7 @@ export default function Docs() {
           </h2>
           <ol className="stagger mt-5 grid gap-4 md:grid-cols-5">
             {[
-              "Open the home page. The live group is already there, counting down.",
+              "Open the home page. The live demo group is already there, counting down its 10 minute period, balance covering 20 paydays.",
               "When the countdown lands, press Run payday. Everyone is paid, payslips stamped PAID.",
               "Press Run payday again. It is refused. Nobody gets paid twice.",
               "Open the proof page. Every check re-runs, every cent accounted for.",

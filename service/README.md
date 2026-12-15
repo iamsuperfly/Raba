@@ -1,10 +1,13 @@
 # Raba payday service
 
 Scheduled payday on Fiber testnet. An employer sets up a group of people,
-funds it with RUSD, and anyone can run payday when a period is due and earn
-a small runner tip. Amounts are RUSD with 8 decimals, stored and sent as
-integer base units (1 RUSD = 100000000 base units). Money is never a
-floating point number anywhere in this service.
+funds it, and anyone can run payday when a period is due and earn a small
+runner tip. Amounts are in the group asset with 8 decimals, stored and
+sent as integer base units (1 unit = 100000000 base units). The live demo
+pays TUSD, Test Dollar, a self-issued test stablecoin deployed following
+organiser guidance because the RUSD faucet is down. It is not RUSD and not
+USDC. Raba is RUSD ready when the faucet returns: the asset is config.
+Money is never a floating point number anywhere in this service.
 
 ## How to run
 
@@ -32,15 +35,20 @@ Names only in `.env.example`, values stay out of git.
 | `PORT` | HTTP port, default 8787 |
 | `RABA_DATA_DIR` | Where the SQLite database lives, default `./data` |
 | `FIBER_RPC_URL` | fnn JSON-RPC address, default `http://127.0.0.1:8227` |
-| `RUSD_TYPE_SCRIPT_JSON` | RUSD type script as one JSON object with `code_hash`, `hash_type`, `args` |
-| `RUSD_CODE_HASH`, `RUSD_HASH_TYPE`, `RUSD_ARGS` | The same type script in three parts, used when the JSON form is not set |
+| `RABA_DEMO_ASSET` | Hosted demo asset, `TUSD` in the live demo, `cWBTC` for the faucet token fallback |
+| `RABA_ASSET_SYMBOL`, `RABA_ASSET_NOTE` | What amounts are really paid in, shown on `/info` and `/health` |
+| `RABA_ASSET_TYPE_SCRIPT_JSON` | Asset type script as one JSON object with `code_hash`, `hash_type`, `args` |
+| `RABA_ASSET_CODE_HASH`, `RABA_ASSET_HASH_TYPE`, `RABA_ASSET_ARGS` | The same type script in three parts |
+| `RUSD_TYPE_SCRIPT_JSON`, `RUSD_CODE_HASH`, `RUSD_HASH_TYPE`, `RUSD_ARGS` | Older RUSD names, still accepted as a fallback |
 | `FIBER_PAYMENT_TIMEOUT_MS` | How long to wait for a payment to finish, default 60000 |
 | `FIBER_POLL_INTERVAL_MS` | How often to check a payment, default 1000 |
 | `RABA_RAIL` | Leave unset for Fiber. `fake` only for a local demo |
 
-The RUSD type script is config, not code, because the testnet token can be
-redeployed. No secret, private key or API key lives in this repo. The fnn
-node holds its own keys and this service only talks to its local RPC.
+The asset type script is config, not code, because the testnet token can
+be redeployed. In the hosted demo the bootstrap derives the TUSD type
+script from the payer key and mints if needed, so nothing is set by hand.
+No secret, private key or API key lives in this repo. The fnn node holds
+its own keys and this service only talks to its local RPC.
 
 ## The rules, in plain words
 
@@ -48,7 +56,7 @@ node holds its own keys and this service only talks to its local RPC.
   Fiber node pubkey and/or a CKB testnet address (an invoice string can be
   stored too), and an amount per period. No duplicates, no zero amounts.
 - Payday repeats every period, from 60 seconds to 366 days, starting at
-  the first payday time. The runner tip is 0 to 10 RUSD.
+  the first payday time. The runner tip is 0 to 10 in the group asset, TUSD in the live demo.
 - Anyone can run payday once a period is due, named by wallet address
   string, and earns the tip. Each person is paid exactly once per period,
   in the order they are stored. Missed periods are paid oldest first, one
@@ -83,10 +91,12 @@ node holds its own keys and this service only talks to its local RPC.
 ## HTTP API
 
 JSON in, JSON out. Amounts are integer base units as strings, for example
-`"amountBaseUnits": "100000000"` for 1 RUSD. Where a field is named
-`amount`, `amountPerPerson` or `runnerTip`, the `RUSD` form is also
-accepted as a decimal string, for example `"amountRUSD": "1.5"`. Responses
-carry both the base units string and a decimal RUSD string for main totals.
+`"amountBaseUnits": "100000000"` for 1 unit of the group asset. Where a
+field is named `amount`, `amountPerPerson` or `runnerTip`, the older
+`RUSD` named form is also accepted as a decimal string, for example
+`"amountRUSD": "1.5"`, because amounts were built for RUSD first.
+Responses carry both the base units string and a decimal string for main
+totals.
 Errors are `{ "error": "plain words" }` with status 400, 403, 404 or 409.
 
 Employer only actions take the employer address from the
@@ -126,8 +136,9 @@ Two rails implement it.
   invoices, it never creates them for people.
 - Otherwise it calls `send_payment` as a keysend payment:
   `target_pubkey` is the person's Fiber node pubkey, `keysend` is true,
-  `amount` is a hex string of base units (1 RUSD is `"0x5f5e100"`), and
-  `udt_type_script` names the RUSD token from the environment.
+  `amount` is a hex string of base units (1 unit is `"0x5f5e100"`), and
+  `udt_type_script` names the group asset token from the environment,
+  TUSD in the live demo.
 - A CKB address on its own cannot receive keysend, which needs a node
   pubkey. That payment fails in plain words and the share is held, ready
   to claim with a node pubkey or an invoice.
@@ -167,11 +178,13 @@ double pay, concurrent runs and claims paying once, proof totals and ours
 marking, state surviving a restart through SQLite, the Fiber rail request
 shapes and polling against a fake node, and the full flow over HTTP.
 
-Not proven here: a live payment on Fiber testnet. That needs a running
-fnn node with RUSD channels, which is set up outside this service. The
-rail is written to the fnn RPC shapes described above and unit tested
-against a fake node, but no real testnet payment has been sent from this
-code yet.
+Also proven live on Fiber testnet: direct and multi-hop CKB payments, a
+cWBTC token channel payment, and a hosted payday paying in TUSD, first
+payslip payment hash
+`0xd1b5807f1c12c13ca135f633070069c7e1f271f66c2582d0eae948eeccade57d`,
+with a second run for the same period refused. Not proven: RUSD
+payments, because the RUSD faucet is down, and paying a person who only
+has a wallet address and no Fiber node.
 
 ## Honest limits
 

@@ -1,6 +1,6 @@
 # Raba web
 
-Scheduled payday on Fiber testnet. Amounts in RUSD. React, Vite, TypeScript, Tailwind.
+Scheduled payday on Fiber testnet. Live demo amounts in TUSD, Test Dollar, a self-issued test stablecoin, because the RUSD faucet is down. Not RUSD, not USDC, RUSD ready when it returns. React, Vite, TypeScript, Tailwind. Live app is static files on Vercel, no serverless functions, calling the service on Render.
 
 Run it:
 
@@ -27,8 +27,9 @@ The service contract is canonical and the web app adapts to it. All translation 
 
 Service rules the translation relies on:
 
-- Money is integer RUSD base units as strings, 8 decimals: `"100000000"` is 1 RUSD. The web
-  app works in integer cents in fields ending in `Cents` (176500 means 1,765.00 RUSD).
+- Money is integer base units as strings, 8 decimals: `"100000000"` is 1 unit of the group
+  asset, TUSD in the live demo. The web app works in integer cents in fields ending in
+  `Cents` (176500 means 1,765.00).
   1 cent is 1000000 base units. Cents convert to base units on send and base units convert
   to cents on receive. Amounts the web app creates are always whole cents, so conversion is
   exact. A sub-cent amount written by another client truncates toward zero for display, and

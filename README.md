@@ -1,16 +1,23 @@
 # Raba
 
+Built by Superfly. Code: https://github.com/iamsuperfly/Raba
+Live app: https://raba-payday.vercel.app
+
 Payday that runs itself. An employer puts a group and their amounts in once,
 funds it, and when payday lands anyone can press one button and everyone is
 paid, once, in order, with a payslip to prove it.
 
-Raba is scheduled payday on Fiber testnet (CKB testnet, Aggron), with amounts
-in RUSD. The runner who presses Run payday earns a small tip, so payday does
-not wait for the employer to be online.
+Raba is scheduled payday on Fiber testnet (CKB testnet, Aggron). The live
+demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed
+following organiser guidance because the RUSD faucet is down. It is not
+RUSD and not USDC. Raba is RUSD ready when the faucet returns: the asset
+is config, with the same 8 decimals. The runner who presses Run payday
+earns a small tip, so payday does not wait for the employer to be online.
 
 ## The two minute judge path
 
-1. Open the app. A live payday group is on the first screen, with its people,
+1. Open https://raba-payday.vercel.app . A live payday group is on the
+   first screen, with its people,
    amounts, countdown to the next payday, and how many paydays the balance
    covers. No wallet is needed to look.
 2. Press Run payday. If a payday is due, everyone is paid and each payslip is
@@ -22,7 +29,9 @@ not wait for the employer to be online.
    order, every payslip matches a payment record, every cent is accounted
    for, and a second run right now would be refused. The ledger lists every
    movement, and runners are marked ours or outside.
-5. Create your own group with a 2 minute period, fund it, and run it yourself.
+5. Create your own group. The demo group runs every 10 minutes and its
+   balance covers 20 paydays. For your own group you can pick a short
+   2 minute period, fund it, and watch it pay.
 
 ## What is working, proven on Fiber testnet
 
@@ -45,6 +54,10 @@ balances moved by the exact amounts):
   the token channel, 0.01 token units, fee 0, payslip recorded as paid, and
   a second run for the same period refused.
   Payment hash `0x4f6b513d297588559e4f99b81b9ee097cdb816f3556c6f6c08d1072fd9838b9b`.
+- A payday run on the hosted live demo, paying in TUSD over Fiber
+  testnet. First payslip payment hash
+  `0xd1b5807f1c12c13ca135f633070069c7e1f271f66c2582d0eae948eeccade57d`.
+  A second run for the same period was refused, so nobody was paid twice.
 
 The Raba node address on CKB testnet is
 `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq0fqmqzj6tzdvr57uap804k2lg4w8lzg4s9yey2x`.
@@ -78,7 +91,7 @@ The Raba node address on CKB testnet is
   the employer cannot withdraw, free balance withdrawal only, people changes
   only between paydays, close with started paydays still running, and
   two-step employer handover. It pays through a local Fiber node (fnn)
-  JSON-RPC endpoint. 34 tests cover the rules, including concurrent runs.
+  JSON-RPC endpoint. 49 tests cover the rules, including concurrent runs.
 - `web/` is the app: home with the live group, create group, group page with
   employer panel and payslips, proof page, docs. Wallet connect is JoyID
   Passkey first and MetaMask second through CCC on CKB testnet. Every page is
@@ -103,10 +116,15 @@ npm start
 ```
 
 By default the service talks to a Fiber node at `http://127.0.0.1:8227`.
-Set the RUSD type script through environment variables, see
-`service/.env.example` for names. For a local demo with no node, set
-`RABA_RAIL=fake` on purpose, payments then succeed on a test rail that sends
-nothing real, and the log says so plainly.
+The asset is config, see `service/.env.example` for names. Amounts were
+built for RUSD, and the older RUSD type script names still work as a
+fallback. In the hosted demo there is no type script to set by hand: the
+bootstrap derives the TUSD type script from the payer key, mints TUSD if
+the payer is low, and whitelists it on both nodes. Set
+`RABA_DEMO_ASSET=cWBTC` to fall back to the cWBTC faucet token instead.
+For a local demo with no node, set `RABA_RAIL=fake` on purpose, payments
+then succeed on a test rail that sends nothing real, and the log says so
+plainly.
 
 Web:
 
@@ -121,13 +139,16 @@ The app talks to the service at `VITE_RABA_API_URL`, default
 
 ## Hosted demo
 
-One free Render Docker web service runs the whole demo: the Raba
-service on the public port, a payer Fiber node and a receiver (demo
-crew) Fiber node on localhost inside the same container, and the
-built web app served beside the API so the demo is one origin. The
-blueprint is `render.yaml`, the image is the root `Dockerfile`, and
-`service/scripts/bootstrap.mjs` starts and supervises the three
-processes.
+The live app at https://raba-payday.vercel.app is a static site on
+Vercel: plain built files, no serverless functions, so it uses no
+Vercel server CPU. It calls the Raba service at
+https://raba-f3zj.onrender.com . That service runs on one free Render
+Docker web service: the Raba service on the public port, plus a payer
+Fiber node and a receiver (demo crew) Fiber node on localhost inside
+the same container. The blueprint is `render.yaml`, the image is the
+root `Dockerfile`, and `service/scripts/bootstrap.mjs` starts and
+supervises the three processes. A keep-alive ping hits the Render
+health page every 10 minutes so the free service stays awake.
 
 The hosted demo pays TUSD, Test Dollar, on Fiber testnet, for real,
 over a real channel between the two nodes. TUSD is a self-issued
@@ -181,13 +202,15 @@ fine for testnet, and it is the main limit of the free tier setup.
 To deploy: create the service from `render.yaml` on Render, set the
 three secret environment variables named above on Render, and deploy.
 Everything else is already in the blueprint. The TUSD type script
-is derived at boot, so it never needs to be configured by hand. Auto deploy is off, so a push never restarts the
-demo by surprise.
+is derived at boot, so it never needs to be configured by hand. Auto
+deploy is off, so a push never restarts the demo by surprise. The web
+app deploys as static files on Vercel from `vercel.json`, pointing at
+the Render service, with no serverless functions.
 
 ## Rules in plain words
 
 - 1 to 100 people per group, period from 60 seconds to 366 days, runner tip
-  0 to 10 RUSD.
+  0 to 10 in the group asset: TUSD in the live demo, RUSD when it returns.
 - Anyone can run a due payday and earn the tip. Each person is paid exactly
   once per period, in order. Missed periods are paid oldest first, one per
   run.
