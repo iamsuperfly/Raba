@@ -1,0 +1,118 @@
+// On-chain test dollar treasury. The service holds a CKB testnet
+// treasury key from the environment only, mints more TUSD when its
+// balance runs low (test money, unlimited supply, stated plainly), and
+// sends TUSD to wallet addresses for claims, tips, held shares and
+// withdrawals. The key never enters the repo, logs or responses.
+import { ccc } from "@ckb-ccc/core";
+import { assetTypeScriptFromEnv } from "./asset.ts";
+import { DomainError } from "./types.ts";
+
+export interface Treasury {
+  send(address: string, amountBaseUnits: bigint, description: string): Promise<{ txHash: string }>;
+}
+
+const MINT_BASE_UNITS = 100_000n * 100_000_000n; // 100000 TUSD
+const LOW_BASE_UNITS = 20_002n * 100_000_000n;
+
+export class CkbTreasury implements Treasury {
+  private client: ccc.ClientPublicTestnet;
+  private signer: ccc.SignerCkbPrivateKey;
+  private typeArgs: string;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(key: string, typeArgs: string, rpcUrl?: string) {
+    this.client = new ccc.ClientPublicTestnet(
+      rpcUrl ? { url: rpcUrl } : undefined,
+    );
+    const clean = key.trim().replace(/^0x/, "");
+    this.signer = new ccc.SignerCkbPrivateKey(this.client, "0x" + clean);
+    this.typeArgs = typeArgs;
+  }
+
+  static fromEnv(env: NodeJS.ProcessEnv = process.env): CkbTreasury | undefined {
+    const key = env.RABA_TREASURY_CKB_KEY?.trim();
+    const typeScript = assetTypeScriptFromEnv(env);
+    if (!key || !typeScript?.args) return undefined;
+    return new CkbTreasury(key, typeScript.args, env.CKB_RPC_URL?.trim() || undefined);
+  }
+
+  private async typeScript(): Promise<ccc.Script> {
+    return ccc.Script.fromKnownScript(this.client, ccc.KnownScript.XUdt, this.typeArgs);
+  }
+
+  private async balance(typeScript: ccc.Script): Promise<bigint> {
+    const lock = (await this.signer.getAddressObjSecp256k1()).script;
+    let total = 0n;
+    for await (const cell of this.client.findCells({
+      script: lock,
+      scriptType: "lock",
+      filter: { script: typeScript },
+      scriptSearchMode: "exact",
+      withData: true,
+    })) {
+      const data = ccc.bytesFrom(cell.outputData);
+      let value = 0n;
+      for (let i = Math.min(data.length, 16) - 1; i >= 0; i--) {
+        value = (value << 8n) | BigInt(data[i] as number);
+      }
+      total += value;
+    }
+    return total;
+  }
+
+  private async mintIfLow(typeScript: ccc.Script, needed: bigint): Promise<void> {
+    const balance = await this.balance(typeScript);
+    if (balance >= needed && balance >= LOW_BASE_UNITS) return;
+    const lock = (await this.signer.getAddressObjSecp256k1()).script;
+    const tx = ccc.Transaction.from({
+      outputs: [{ lock, type: typeScript }],
+      outputsData: [ccc.numLeToBytes(MINT_BASE_UNITS, 16)],
+    });
+    await tx.addCellDepsOfKnownScripts(this.client, ccc.KnownScript.XUdt);
+    await tx.completeInputsByCapacity(this.signer);
+    await tx.completeFeeBy(this.signer, 1000);
+    const txHash = await this.signer.sendTransaction(tx);
+    await this.client.waitTransaction(txHash);
+  }
+
+  async send(
+    address: string,
+    amountBaseUnits: bigint,
+    _description: string,
+  ): Promise<{ txHash: string }> {
+    const work = async () => {
+      let recipientLock: ccc.Script;
+      try {
+        recipientLock = (await ccc.Address.fromString(address, this.client)).script;
+      } catch {
+        throw new DomainError("That wallet address is not a CKB testnet address.", 400);
+      }
+      const typeScript = await this.typeScript();
+      await this.mintIfLow(typeScript, amountBaseUnits);
+      const tx = ccc.Transaction.from({
+        outputs: [{ lock: recipientLock, type: typeScript }],
+        outputsData: [ccc.numLeToBytes(amountBaseUnits, 16)],
+      });
+      await tx.addCellDepsOfKnownScripts(this.client, ccc.KnownScript.XUdt);
+      await tx.completeInputsByUdt(this.signer, typeScript);
+      await tx.completeInputsByCapacity(this.signer);
+      await tx.completeFeeBy(this.signer, 1000);
+      const txHash = await this.signer.sendTransaction(tx);
+      await this.client.waitTransaction(txHash);
+      return { txHash };
+    };
+    const next = this.queue.then(work, work);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+}
+
+export class FakeTreasury implements Treasury {
+  sends: { address: string; amountBaseUnits: bigint; description: string }[] = [];
+  private counter = 0;
+  async send(address: string, amountBaseUnits: bigint, description: string) {
+    this.sends.push({ address, amountBaseUnits, description });
+    this.counter += 1;
+    return { txHash: "0x" + this.counter.toString(16).padStart(64, "0") };
+  }
+}

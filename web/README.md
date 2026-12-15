@@ -15,9 +15,12 @@ browser tab, with a notice on screen. Demo data resets on reload and is never sh
 A refusal reply from the service (for example payday not due yet) is shown exactly as sent,
 and never falls back to demo data.
 
-Wallet connect is through CCC (`@ckb-ccc/connector-react`) on CKB testnet, JoyID Passkey first
-and MetaMask second. The connected address is sent to the service as the actor identity:
-employer, runner, or claimant. Every page is readable with no wallet connected.
+Wallet connect is through CCC (`@ckb-ccc/connector-react`) on CKB testnet, JoyID Passkey first,
+MetaMask second and SubWallet when CCC offers it. The connected address is the actor identity:
+employer, runner, or claimant. Employer and claim actions sign a plain action message, checked
+by the service. My Groups lists own groups with countdown, balance, balance covers N paydays
+runway and held claims. Claim 10001 test TUSD once every 24 hours on Create or My Groups.
+The demo payday needs no wallet. Every page is readable with no wallet connected.
 
 ## Service API contract (canonical) and web translation
 

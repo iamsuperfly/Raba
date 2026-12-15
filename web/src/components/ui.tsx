@@ -71,6 +71,13 @@ const NavIcon = ({ label, size = 22 }: { label: string; size?: number }) => {
         <path d="M18.5 5 V13 M14.5 9 H22.5" />
       </svg>
     );
+  if (label === "My Groups")
+    return (
+      <svg {...common}>
+        <rect x="3" y="7" width="18" height="13" />
+        <path d="M3 11 H21 M16 15.5 H18.5" />
+      </svg>
+    );
   if (label === "Proof")
     return (
       <svg {...common}>
@@ -92,6 +99,7 @@ export function Header({ route }: { route: string }) {
   const links: [string, string][] = [
     ["Home", "/"],
     ["Create group", "/create"],
+    ["My Groups", "/my-groups"],
     ["Proof", proofPath],
     ["Docs", "/docs"],
   ];
@@ -181,7 +189,7 @@ export function Header({ route }: { route: string }) {
           >
             <NavIcon label={label} size={23} />
             <span className="whitespace-nowrap text-[11px] font-bold leading-none">
-              {label === "Create group" ? "Create" : label}
+              {label === "Create group" ? "Create" : label === "My Groups" ? "Mine" : label}
             </span>
           </button>
         ))}

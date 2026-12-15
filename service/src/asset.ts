@@ -70,3 +70,21 @@ export function parseBootstrapStatus(text: string): BootstrapStatus | null {
   }
   return null;
 }
+
+export interface AssetTypeScript {
+  code_hash: string;
+  hash_type: string;
+  args: string;
+}
+
+export function assetTypeScriptFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): AssetTypeScript | undefined {
+  const args = env.RABA_ASSET_ARGS?.trim();
+  if (!args) return undefined;
+  return {
+    code_hash: env.RABA_ASSET_CODE_HASH?.trim() || "",
+    hash_type: env.RABA_ASSET_HASH_TYPE?.trim() || "type",
+    args,
+  };
+}

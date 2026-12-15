@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Field, Notice, PrimaryButton, go, inputCls } from "../components/ui";
 import { ASSET, parseRUSD, periodLabel, rusd } from "../lib";
 import { useWallet } from "../wallet";
+import { ClaimPanel } from "./MyGroups";
 
 interface Row {
   name: string;
@@ -67,6 +68,7 @@ export default function Create() {
     setBusy(true);
     try {
       const { group } = await api.createGroup({
+        sign: wallet.signMessage,
         name: name.trim(),
         employerAddress: wallet.address ?? "",
         periodSeconds: Math.round(periodSeconds),
@@ -96,9 +98,13 @@ export default function Create() {
           </h1>
           <p className="mt-4 max-w-xl text-lg leading-relaxed text-pine-ink/75">
             One to 100 people. Each payday pays every person their amount, once, in the order you
-            list them. You fund the group after creating it.
+            list them. Claim test {ASSET} first, create the group with a wallet signature, then
+            fund it from your claimed balance.
           </p>
 
+          <div className="mt-9">
+            <ClaimPanel />
+          </div>
           <div className="mt-9 space-y-8">
             <Field label="Group name" hint="Shown on the group page and every payslip.">
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Kola Studio crew" />
@@ -210,7 +216,7 @@ export default function Create() {
             </PrimaryButton>
             {!wallet.address && (
               <p className="text-sm text-pine-ink/65">
-                Connect a wallet first (JoyID Passkey or MetaMask) so the group knows who the
+                Connect a wallet first (JoyID Passkey, MetaMask or SubWallet) so the group knows who the
                 employer is. You can look around without one.
               </p>
             )}

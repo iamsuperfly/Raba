@@ -18,7 +18,8 @@
 //   faucet returns. RABA_DEMO_ASSET=cWBTC falls back to cWBTC.
 // - Keys come from environment variables only, are written mode 600
 //   at run time inside the container, and are never logged. The
-//   service process does not receive them at all.
+//   service receives the payer key as its testnet treasury key only,
+//   so it can mint and send test TUSD for wallet claims.
 // - fnn RPC and P2P listen on 127.0.0.1 only. Only the service port
 //   is public.
 //
@@ -258,7 +259,7 @@ const SHANNONS = 100_000_000n;
 
 async function ensureCkb(label, address, lockScript) {
   const balance = await ckbBalance(lockScript);
-  if (balance >= 1000n * SHANNONS) {
+  if (balance >= 5000n * SHANNONS) {
     log(`${label} holds enough testnet CKB.`);
     return;
   }
@@ -277,7 +278,7 @@ async function ensureCkb(label, address, lockScript) {
     );
     log(`CKB faucet claim for ${label} answered ${status}${ok ? "" : ", continuing to balance check"}.`);
   }
-  await waitForBalance(label + " CKB", () => ckbBalance(lockScript), 400n * SHANNONS);
+  await waitForBalance(label + " CKB", () => ckbBalance(lockScript), 4000n * SHANNONS);
 }
 
 // Mint Test Dollar to the payer, following the Nervos create-token
@@ -485,6 +486,7 @@ async function setupOnce(payerKey) {
   // needs cover for its balance only, a seed or top-up needs cover
   // for the new balance, so the group never promises more than the
   // channel can actually pay.
+  await ensureCkb("Payer treasury", payerAddress, payerInfo.default_funding_lock_script);
   const plan = planDemoRunway(await listGroups(), payerAddress);
   const channels = (await fnnRpc(payerRpc, "list_channels")).channels ?? [];
   const channelLocal = demoChannelLocalTotal(channels, receiverInfo.pubkey, asset.typeScript);
@@ -608,9 +610,10 @@ async function main() {
     log(`Demo asset ${asset.symbol}.`);
   }
 
-  // The service starts first and never receives the keys, so health
+  // The service starts first, so health
   // answers at once and honestly even when setup cannot proceed.
   const serviceEnv = { ...process.env };
+  if (payerKey) serviceEnv.RABA_TREASURY_CKB_KEY = payerKey;
   delete serviceEnv.RABA_PAYER_CKB_KEY;
   delete serviceEnv.RABA_RECEIVER_CKB_KEY;
   delete serviceEnv.FIBER_SECRET_KEY_PASSWORD;

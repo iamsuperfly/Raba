@@ -40,7 +40,7 @@ export const TEST_DOLLAR = {
   cellDepTxHash:
     "0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f",
   // Minted in one cell when the payer holds less than one channel.
-  mintBaseUnits: 100_000_000_000n, // 1000 TUSD
+  mintBaseUnits: 10_000_000_000_000n, // 100000 TUSD
   note: "This live demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed on CKB testnet following organiser guidance because the RUSD faucet is down. It is not RUSD and not USDC. Raba is RUSD ready when the faucet returns.",
 };
 

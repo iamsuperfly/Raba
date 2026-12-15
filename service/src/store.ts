@@ -69,6 +69,8 @@ export class SqliteStore implements Store {
       else if (row.kind === "payslip") state.payslips.push(parse(row.data));
       else if (row.kind === "run") state.runs.push(parse(row.data));
       else if (row.kind === "ledger") state.ledger.push(parse(row.data));
+      else if (row.kind === "wallet") state.wallets.push(parse(row.data));
+      else if (row.kind === "signature") state.usedSignatures.push(parse(row.data));
     }
     // Keep stored order stable across restarts.
     state.payslips.sort((a, b) => a.timestamp - b.timestamp);
@@ -96,6 +98,12 @@ export class SqliteStore implements Store {
       }
       for (const entry of state.ledger) {
         insert.run("ledger", entry.id, entry.groupId, stringify(entry));
+      }
+      for (const wallet of state.wallets ?? []) {
+        insert.run("wallet", wallet.address, null, stringify(wallet));
+      }
+      for (const signature of state.usedSignatures ?? []) {
+        insert.run("signature", signature, null, stringify(signature));
       }
       this.db.exec("COMMIT");
     } catch (error) {

@@ -72,15 +72,18 @@ The Raba node address on CKB testnet is
   USDC. Raba is RUSD ready when the faucet returns: the asset is config.
 - Mainnet. Everything here is testnet, with testnet funds that have no real
   value.
-- Paying a person who only has a wallet address and no Fiber node. Keysend
-  needs a node pubkey and invoice payment needs an invoice from the receiver.
-  A share that cannot be delivered is held for that person to claim.
+- Paying a person who only has a wallet address and no Fiber node, over
+  Fiber. Keysend needs a node pubkey and invoice payment needs an invoice
+  from the receiver. In an own wallet group, wallet payees are paid test
+  TUSD on CKB testnet on chain instead, and a share that cannot be
+  delivered is held for that person to claim on chain with a signature.
 - Channel close and fund recovery, long-running stability, and concurrent
   payments at scale.
-- Employer identity in this build is address based: the caller states an
-  address and the service compares it. Signature verification is the
-  production step. Funding credits the group when the fund call is made, a
-  production build must match each credit to a settled incoming payment.
+- Own group employer and claim actions are wallet signed and checked by
+  the service. Claiming test TUSD sends 10001 TUSD on chain to the wallet
+  once every 24 hours and mirrors it as Raba funding credit, funding an
+  own group debits that credit. A production build must settle funding
+  from the wallet itself instead of mirrored test credit.
 - Not audited. Amounts, addresses, payslips and the ledger are public to
   anyone who can reach the service.
 
@@ -91,10 +94,12 @@ The Raba node address on CKB testnet is
   the employer cannot withdraw, free balance withdrawal only, people changes
   only between paydays, close with started paydays still running, and
   two-step employer handover. It pays through a local Fiber node (fnn)
-  JSON-RPC endpoint. 49 tests cover the rules, including concurrent runs.
+  JSON-RPC endpoint. 53 tests cover the rules, including concurrent runs.
 - `web/` is the app: home with the live group, create group, group page with
-  employer panel and payslips, proof page, docs. Wallet connect is JoyID
-  Passkey first and MetaMask second through CCC on CKB testnet. Every page is
+  employer panel and payslips, My Groups with countdowns and balance
+  covers N paydays runway, proof page, docs. Wallet connect is JoyID
+  Passkey first, MetaMask second and SubWallet when CCC offers it, on CKB
+  testnet. The demo payday needs no wallet and stands alone. Every page is
   readable with no wallet connected. If the service is unreachable the app
   shows clearly labelled demo data, never presented as live.
 

@@ -25,6 +25,7 @@ import { FiberRail } from "./fiberRail.ts";
 import { createHttpServer } from "./http.ts";
 import { FakeRail, type PaymentRail } from "./rail.ts";
 import { SqliteStore, dataDirFromEnv } from "./store.ts";
+import { CkbTreasury } from "./treasury.ts";
 
 const port = Number(process.env.PORT ?? 8787);
 const dataDir = dataDirFromEnv();
@@ -65,7 +66,13 @@ function bootstrapStatus(): BootstrapStatus {
 }
 
 const staticDir = process.env.RABA_STATIC_DIR?.trim() || undefined;
-const service = new RabaService({ rail, store: new SqliteStore(dataDir) });
+const treasury = CkbTreasury.fromEnv();
+console.log(
+  treasury
+    ? "Raba test TUSD claims and wallet payouts are live on CKB testnet."
+    : "Raba test TUSD claiming is not configured on this service.",
+);
+const service = new RabaService({ rail, store: new SqliteStore(dataDir), treasury });
 const server = createHttpServer(service, {
   asset,
   bootstrapStatus,

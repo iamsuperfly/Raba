@@ -7,11 +7,20 @@ import React from "react";
   is the identity sent to the Raba service as employer, runner, or claimant.
 */
 
+export interface WalletSignature {
+  signature: string;
+  identity: string;
+  signType: string;
+}
+
+export type SignMessage = (message: string) => Promise<WalletSignature>;
+
 export interface WalletState {
   address: string | null;
   walletName: string | null;
   connect: () => void;
   disconnect: () => void;
+  signMessage: SignMessage;
 }
 
 const WalletContext = React.createContext<WalletState>({
@@ -19,6 +28,9 @@ const WalletContext = React.createContext<WalletState>({
   walletName: null,
   connect: () => {},
   disconnect: () => {},
+  signMessage: async () => {
+    throw new Error("Connect your wallet first, then sign.");
+  },
 });
 
 export function useWallet(): WalletState {
@@ -30,6 +42,7 @@ interface BridgeState {
   walletName: string | null;
   open: () => void;
   disconnect: () => void;
+  signMessage: SignMessage;
 }
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
@@ -67,6 +80,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     walletName: bridge?.walletName ?? null,
     connect: () => (bridge ? bridge.open() : setWantOpen(true)),
     disconnect: () => bridge?.disconnect(),
+    signMessage: async (message: string) => {
+      if (!bridge) throw new Error("Connect your wallet first, then sign.");
+      return bridge.signMessage(message);
+    },
   };
 
   return (

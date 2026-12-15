@@ -43,6 +43,7 @@ export interface Group {
   scheduleLocked: boolean;
   scheduleLockReason: string | null;
   createdAt: string;
+  walletOwned: boolean;
   people: Person[];
 }
 
@@ -106,7 +107,29 @@ export interface RunResult {
   nextPaydayAt: string;
 }
 
+export interface WalletInfo {
+  address: string;
+  balanceCents: number;
+  claimAmountCents: number;
+  canClaim: boolean;
+  nextClaimAt: string | null;
+  lastClaimTxHash: string | null;
+  lastClaimExplorerUrl: string | null;
+}
+
+export interface HeldSlip {
+  id: string;
+  groupId: string;
+  kind: "person" | "tip";
+  personName: string;
+  periodIndex: number;
+  amountCents: number;
+}
+
+export type SignFn = (message: string) => Promise<{ signature: string; identity: string; signType: string }>;
+
 export interface CreateGroupInput {
+  sign?: SignFn;
   name: string;
   employerAddress: string;
   periodSeconds: number;
@@ -271,6 +294,7 @@ interface ServiceGroup {
   owedBaseUnits: string;
   freeBaseUnits: string;
   runwayPeriods: string;
+  walletOwned?: boolean;
   closed: boolean;
   closedAt: number | null;
   createdAt: number;
@@ -424,6 +448,7 @@ function mapGroup(g: ServiceGroup, payslips: ServicePayslip[] = []): Group {
         ? "This group is closed, so its people cannot be changed."
         : "A payday has started and is not paid yet. Run payday first, then change people.",
     createdAt: iso(g.createdAt),
+    walletOwned: Boolean(g.walletOwned),
     people: g.people.map((p) => ({
       id: p.id,
       name: p.name,
@@ -679,7 +704,153 @@ function mapProof(proof: ServiceProof): Proof {
   };
 }
 
+async function signedAuth(
+  sign: SignFn | undefined,
+  action: string,
+  address: string,
+  details: string[],
+) {
+  if (!sign) return undefined;
+  const issuedAt = Date.now();
+  const message = [
+    "Raba action",
+    `Action: ${action}`,
+    `Address: ${address}`,
+    ...details,
+    `Issued: ${issuedAt}`,
+  ].join("\n");
+  const signature = await sign(message);
+  return { issuedAt, signature };
+}
+
+interface ServiceWallet {
+  address: string;
+  balanceBaseUnits: string;
+  claimAmountBaseUnits: string;
+  canClaim: boolean;
+  nextClaimAt: number | null;
+  claims: { txHash: string; explorerUrl: string }[];
+}
+
+function mapWallet(w: ServiceWallet): WalletInfo {
+  const last = w.claims[w.claims.length - 1];
+  return {
+    address: w.address,
+    balanceCents: baseUnitsToCents(w.balanceBaseUnits),
+    claimAmountCents: baseUnitsToCents(w.claimAmountBaseUnits),
+    canClaim: w.canClaim,
+    nextClaimAt: w.nextClaimAt ? iso(w.nextClaimAt) : null,
+    lastClaimTxHash: last?.txHash ?? null,
+    lastClaimExplorerUrl: last?.explorerUrl ?? null,
+  };
+}
+
 export const api = {
+  walletInfo: (address: string): Promise<{ wallet: WalletInfo }> =>
+    call(
+      async () => {
+        const body = await request<{ wallet: ServiceWallet }>(
+          `/wallets/${encodeURIComponent(address)}`,
+        );
+        return { wallet: mapWallet(body.wallet) };
+      },
+      () => {
+        throw new ApiError("Wallet claiming needs the live Raba service.", "offline", 0);
+      },
+    ),
+
+  claimTestDollar: (
+    address: string,
+    sign: SignFn,
+  ): Promise<{ wallet: WalletInfo; txHash: string; explorerUrl: string }> =>
+    call(
+      async () => {
+        const auth = await signedAuth(sign, "claim-test-dollar", address, [
+          "AmountBaseUnits: 1000100000000",
+        ]);
+        const body = await request<{ wallet: ServiceWallet; txHash: string; explorerUrl: string }>(
+          `/wallets/${encodeURIComponent(address)}/claim-test-dollar`,
+          { method: "POST", body: JSON.stringify({ auth }) },
+        );
+        return { wallet: mapWallet(body.wallet), txHash: body.txHash, explorerUrl: body.explorerUrl };
+      },
+      () => {
+        throw new ApiError("Wallet claiming needs the live Raba service.", "offline", 0);
+      },
+    ),
+
+  myGroups: (address: string): Promise<{ groups: Group[] }> =>
+    call(
+      async () => {
+        const body = await request<{ groups: ServiceGroup[] }>(
+          `/wallets/${encodeURIComponent(address)}/groups`,
+        );
+        const groups = await Promise.all(
+          body.groups.map(async (g) => mapGroup(g, await fetchPayslips(g.id))),
+        );
+        return { groups };
+      },
+      () => ({ groups: [] }),
+    ),
+
+  heldFor: (address: string): Promise<{ held: HeldSlip[] }> =>
+    call(
+      async () => {
+        const body = await request<{ payslips: ServicePayslip[] }>(
+          `/wallets/${encodeURIComponent(address)}/held`,
+        );
+        return {
+          held: body.payslips.map((slip) => ({
+            id: slip.id,
+            groupId: slip.groupId,
+            kind: slip.kind,
+            personName: slip.kind === "tip" ? "Runner tip" : slip.personName,
+            periodIndex: slip.period + 1,
+            amountCents: baseUnitsToCents(slip.amountBaseUnits),
+          })),
+        };
+      },
+      () => ({ held: [] }),
+    ),
+
+  claimSlip: (
+    groupId: string,
+    payslipId: string,
+    address: string,
+    sign: SignFn,
+  ): Promise<{ ok: true }> =>
+    call(
+      async () => {
+        const auth = await signedAuth(sign, "claim-held", address, [
+          `Group: ${groupId}`,
+          `Payslip: ${payslipId}`,
+        ]);
+        await request(`/groups/${encodeURIComponent(groupId)}/claim`, {
+          method: "POST",
+          body: JSON.stringify({ payslipId, claimant: address, auth }),
+        });
+        return { ok: true as const };
+      },
+      () => {
+        throw new ApiError("Claiming needs the live Raba service.", "offline", 0);
+      },
+    ),
+
+  payHeld: (id: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
+    call(
+      async () => {
+        const auth = await signedAuth(sign, "pay-held", actorAddress, [`Group: ${id}`]);
+        const body = await request<{ group: ServiceGroup }>(
+          `/groups/${encodeURIComponent(id)}/pay-held`,
+          { method: "POST", headers: employerHeaders(actorAddress), body: JSON.stringify({ auth }) },
+        );
+        return { group: await mapGroupWithHeld(body.group) };
+      },
+      () => {
+        throw new ApiError("Paying held shares needs the live Raba service.", "offline", 0);
+      },
+    ),
+
   listGroups: (): Promise<{ groups: Group[] }> =>
     call(
       async () => {
@@ -717,17 +888,27 @@ export const api = {
             400,
           );
         }
+        const peoplePayload = input.people.map((p) => ({
+          ...personFields(p.name, p.address),
+          amountBaseUnits: centsToBaseUnits(p.amountCents),
+        }));
+        const firstPaydayAt = Date.parse(input.firstPaydayAt);
+        const auth = await signedAuth(input.sign, "create-group", input.employerAddress, [
+          `Name: ${input.name}`,
+          `PeriodSeconds: ${input.periodSeconds}`,
+          `FirstPaydayAt: ${firstPaydayAt}`,
+          `RunnerTipBaseUnits: ${centsToBaseUnits(input.runnerTipCents)}`,
+          `People: ${peoplePayload.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${person.amountBaseUnits}`).join(";")}`,
+        ]);
         const body = await request<{ group: ServiceGroup }>("/groups", {
           method: "POST",
           body: JSON.stringify({
+            auth,
             name: input.name,
             employer: input.employerAddress,
-            people: input.people.map((p) => ({
-              ...personFields(p.name, p.address),
-              amountBaseUnits: centsToBaseUnits(p.amountCents),
-            })),
+            people: peoplePayload,
             periodSeconds: input.periodSeconds,
-            firstPaydayAt: input.firstPaydayAt,
+            firstPaydayAt,
             runnerTipBaseUnits: centsToBaseUnits(input.runnerTipCents),
           }),
         });
@@ -736,7 +917,7 @@ export const api = {
       () => ({ group: demo.createGroup(input) }),
     ),
 
-  fund: (id: string, amountCents: number, actorAddress: string): Promise<{ group: Group }> =>
+  fund: (id: string, amountCents: number, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
         const body = await request<{ group: ServiceGroup }>(
@@ -744,6 +925,10 @@ export const api = {
           {
             method: "POST",
             body: JSON.stringify({
+              auth: await signedAuth(sign, "fund-group", actorAddress, [
+                `Group: ${id}`,
+                `AmountBaseUnits: ${centsToBaseUnits(amountCents)}`,
+              ]),
               from: actorAddress || "web funder",
               amountBaseUnits: centsToBaseUnits(amountCents),
             }),
@@ -754,7 +939,7 @@ export const api = {
       () => ({ group: demo.fund(id, amountCents) }),
     ),
 
-  withdraw: (id: string, amountCents: number, actorAddress: string): Promise<{ group: Group }> =>
+  withdraw: (id: string, amountCents: number, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
         const body = await request<{ group: ServiceGroup }>(
@@ -762,7 +947,13 @@ export const api = {
           {
             method: "POST",
             headers: employerHeaders(actorAddress),
-            body: JSON.stringify({ amountBaseUnits: centsToBaseUnits(amountCents) }),
+            body: JSON.stringify({
+              auth: await signedAuth(sign, "withdraw", actorAddress, [
+                `Group: ${id}`,
+                `AmountBaseUnits: ${centsToBaseUnits(amountCents)}`,
+              ]),
+              amountBaseUnits: centsToBaseUnits(amountCents),
+            }),
           },
         );
         return { group: await mapGroupWithHeld(body.group) };
@@ -774,6 +965,7 @@ export const api = {
     id: string,
     person: { name: string; address: string; amountCents: number },
     actorAddress: string,
+    sign?: SignFn,
   ): Promise<{ group: Group }> =>
     call(
       async () => {
@@ -783,6 +975,10 @@ export const api = {
             method: "POST",
             headers: employerHeaders(actorAddress),
             body: JSON.stringify({
+              auth: await signedAuth(sign, "add-person", actorAddress, [
+                `Group: ${id}`,
+                `Person: ${person.name}|${personFields(person.name, person.address).ckbAddress ?? personFields(person.name, person.address).payeeNodePubkey ?? personFields(person.name, person.address).invoice ?? ""}|${centsToBaseUnits(person.amountCents)}`,
+              ]),
               ...personFields(person.name, person.address),
               amountBaseUnits: centsToBaseUnits(person.amountCents),
             }),
@@ -798,6 +994,7 @@ export const api = {
     personId: string,
     patch: { name?: string; address?: string; amountCents?: number },
     actorAddress: string,
+    sign?: SignFn,
   ): Promise<{ group: Group }> =>
     call(
       async () => {
@@ -821,6 +1018,13 @@ export const api = {
             method: "PATCH",
             headers: employerHeaders(actorAddress),
             body: JSON.stringify({
+              auth: await signedAuth(sign, "update-person", actorAddress, [
+                `Group: ${id}`,
+                `PersonId: ${personId}`,
+                `Name: ${patch.name ?? ""}`,
+                `Address: ${fields.ckbAddress ?? fields.payeeNodePubkey ?? fields.invoice ?? ""}`,
+                `AmountBaseUnits: ${patch.amountCents !== undefined ? centsToBaseUnits(patch.amountCents) : ""}`,
+              ]),
               ...fields,
               name: patch.name,
               payeeLabel: patch.name,
@@ -836,19 +1040,28 @@ export const api = {
       () => ({ group: demo.updatePerson(id, personId, patch) }),
     ),
 
-  removePerson: (id: string, personId: string, actorAddress: string): Promise<{ group: Group }> =>
+  removePerson: (id: string, personId: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
         const body = await request<{ group: ServiceGroup }>(
           `/groups/${encodeURIComponent(id)}/people/${encodeURIComponent(personId)}`,
-          { method: "DELETE", headers: employerHeaders(actorAddress) },
+          {
+            method: "DELETE",
+            headers: employerHeaders(actorAddress),
+            body: JSON.stringify({
+              auth: await signedAuth(sign, "remove-person", actorAddress, [
+                `Group: ${id}`,
+                `PersonId: ${personId}`,
+              ]),
+            }),
+          },
         );
         return { group: await mapGroupWithHeld(body.group) };
       },
       () => ({ group: demo.removePerson(id, personId) }),
     ),
 
-  closeGroup: (id: string, confirmation: string, actorAddress: string): Promise<{ group: Group }> =>
+  closeGroup: (id: string, confirmation: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
         // The service close call takes no confirmation, so the typed group
@@ -865,14 +1078,20 @@ export const api = {
         }
         const body = await request<{ group: ServiceGroup }>(
           `/groups/${encodeURIComponent(id)}/close`,
-          { method: "POST", headers: employerHeaders(actorAddress), body: "{}" },
+          {
+            method: "POST",
+            headers: employerHeaders(actorAddress),
+            body: JSON.stringify({
+              auth: await signedAuth(sign, "close-group", actorAddress, [`Group: ${id}`]),
+            }),
+          },
         );
         return { group: await mapGroupWithHeld(body.group) };
       },
       () => ({ group: demo.closeGroup(id, confirmation) }),
     ),
 
-  handover: (id: string, newEmployerAddress: string, actorAddress: string): Promise<{ group: Group }> =>
+  handover: (id: string, newEmployerAddress: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
         const body = await request<{ group: ServiceGroup }>(
@@ -880,7 +1099,13 @@ export const api = {
           {
             method: "POST",
             headers: employerHeaders(actorAddress),
-            body: JSON.stringify({ newEmployer: newEmployerAddress }),
+            body: JSON.stringify({
+              auth: await signedAuth(sign, "handover-start", actorAddress, [
+                `Group: ${id}`,
+                `NewEmployer: ${newEmployerAddress}`,
+              ]),
+              newEmployer: newEmployerAddress,
+            }),
           },
         );
         return { group: await mapGroupWithHeld(body.group) };
@@ -888,26 +1113,35 @@ export const api = {
       () => ({ group: demo.handover(id, newEmployerAddress) }),
     ),
 
-  cancelHandover: (id: string, actorAddress: string): Promise<{ group: Group }> =>
+  cancelHandover: (id: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
         const body = await request<{ group: ServiceGroup }>(
           `/groups/${encodeURIComponent(id)}/handover/cancel`,
-          { method: "POST", headers: employerHeaders(actorAddress), body: "{}" },
+          {
+            method: "POST",
+            headers: employerHeaders(actorAddress),
+            body: JSON.stringify({
+              auth: await signedAuth(sign, "handover-cancel", actorAddress, [`Group: ${id}`]),
+            }),
+          },
         );
         return { group: await mapGroupWithHeld(body.group) };
       },
       () => ({ group: demo.cancelHandover(id) }),
     ),
 
-  acceptHandover: (id: string, actorAddress: string): Promise<{ group: Group }> =>
+  acceptHandover: (id: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
         const body = await request<{ group: ServiceGroup }>(
           `/groups/${encodeURIComponent(id)}/handover/accept`,
           {
             method: "POST",
-            body: JSON.stringify({ newEmployer: actorAddress }),
+            body: JSON.stringify({
+              auth: await signedAuth(sign, "handover-accept", actorAddress, [`Group: ${id}`]),
+              newEmployer: actorAddress,
+            }),
           },
         );
         return { group: await mapGroupWithHeld(body.group) };
@@ -974,7 +1208,7 @@ export const api = {
     The oldest held payslip for that person is claimed first, so repeated
     claims work through held shares in payday order.
   */
-  claimHeld: (id: string, personId: string, actorAddress: string): Promise<{ group: Group; payslip: Payslip }> =>
+  claimHeld: (id: string, personId: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group; payslip: Payslip }> =>
     call(
       async () => {
         const slips = await fetchPayslips(id);
@@ -994,7 +1228,16 @@ export const api = {
           `/groups/${encodeURIComponent(id)}/claim`,
           {
             method: "POST",
-            body: JSON.stringify({ payslipId: held.id, claimant: actorAddress }),
+            body: JSON.stringify({
+              auth: actorAddress.startsWith("ckt1")
+                ? await signedAuth(sign, "claim-held", actorAddress, [
+                    `Group: ${id}`,
+                    `Payslip: ${held.id}`,
+                  ])
+                : undefined,
+              payslipId: held.id,
+              claimant: actorAddress,
+            }),
           },
         );
         return {
@@ -1142,6 +1385,7 @@ function seedDemo(): DemoGroup[] {
     scheduleLocked: false,
     scheduleLockReason: null,
     createdAt: new Date(now - 10 * 60_000).toISOString(),
+    walletOwned: false,
     people,
     payslips,
     ledger,
@@ -1186,6 +1430,7 @@ const demo = {
       scheduleLocked: false,
       scheduleLockReason: null,
       createdAt: new Date().toISOString(),
+    walletOwned: false,
       people: input.people.map((p) => ({ id: uid("person"), ...p, heldCents: 0, active: true })),
       payslips: [],
       ledger: [],

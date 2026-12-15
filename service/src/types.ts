@@ -7,6 +7,8 @@ export const MAX_PEOPLE = 100;
 export const MIN_PERIOD_SECONDS = 60;
 export const MAX_PERIOD_SECONDS = 366 * 24 * 60 * 60;
 export const MAX_RUNNER_TIP_BASE_UNITS = 10n * BASE_UNITS_PER_RUSD;
+export const TEST_DOLLAR_CLAIM_BASE_UNITS = 10001n * BASE_UNITS_PER_RUSD;
+export const TEST_DOLLAR_CLAIM_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export interface Person {
   id: string;
@@ -36,6 +38,7 @@ export interface Group {
   // Started period count frozen at close time. Future periods stop.
   maxPeriods?: number;
   createdAt: number;
+  walletOwned?: boolean;
 }
 
 export type PayslipStatus = "paid" | "held" | "claimed";
@@ -97,15 +100,33 @@ export interface LedgerEntry {
   note: string;
 }
 
+export interface WalletClaim {
+  txHash: string;
+  amountBaseUnits: bigint;
+  timestamp: number;
+}
+
+export interface WalletAccount {
+  address: string;
+  // Raba credit mirrored from the on-chain test dollar claim. Funding an
+  // own group debits this credit. It is test money only.
+  balanceBaseUnits: bigint;
+  totalClaimedBaseUnits: bigint;
+  lastClaimAt?: number;
+  claims: WalletClaim[];
+}
+
 export interface State {
   groups: Group[];
   payslips: Payslip[];
   runs: RunRecord[];
   ledger: LedgerEntry[];
+  wallets: WalletAccount[];
+  usedSignatures: string[];
 }
 
 export function emptyState(): State {
-  return { groups: [], payslips: [], runs: [], ledger: [] };
+  return { groups: [], payslips: [], runs: [], ledger: [], wallets: [], usedSignatures: [] };
 }
 
 export class DomainError extends Error {

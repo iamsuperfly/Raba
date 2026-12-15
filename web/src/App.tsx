@@ -5,6 +5,7 @@ import Create from "./pages/Create";
 import Docs from "./pages/Docs";
 import GroupPage from "./pages/Group";
 import Home from "./pages/Home";
+import MyGroups from "./pages/MyGroups";
 import ProofPage from "./pages/Proof";
 
 function useRoute(): string {
@@ -35,10 +36,11 @@ export default function App() {
       <div key={route} className="page-enter flex-1">
         {route === "/" && <Home />}
         {route === "/create" && <Create />}
+        {route === "/my-groups" && <MyGroups />}
         {route === "/docs" && <Docs />}
         {groupMatch && <GroupPage key={groupMatch[1]} id={decodeURIComponent(groupMatch[1])} />}
         {proofMatch && <ProofPage key={proofMatch[1]} id={decodeURIComponent(proofMatch[1])} />}
-        {route !== "/" && route !== "/create" && route !== "/docs" && !groupMatch && !proofMatch && (
+        {route !== "/" && route !== "/create" && route !== "/my-groups" && route !== "/docs" && !groupMatch && !proofMatch && (
           <main className="mx-auto max-w-3xl px-4 py-24 text-center">
             <h1 className="font-display text-5xl font-black text-pine-ink">Nothing here.</h1>
             <p className="mt-3 text-pine-ink/70">That page does not exist. The live group is on the home page.</p>

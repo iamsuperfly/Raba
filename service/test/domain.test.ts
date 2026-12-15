@@ -176,12 +176,15 @@ test("free balance floors at zero when the group is underfunded", async () => {
   const view = ctx.service.getGroup(id);
   assert.equal(view.freeBaseUnits, 0n);
   assert.equal(view.runwayPeriods, 0n);
-  await assert.rejects(ctx.service.runPayday(id, RUNNER), /does not hold enough/);
-  // A refused run does not burn the period.
-  assert.equal(ctx.service.getGroup(id).group.processedPeriods, 0);
+  const owedRun = await ctx.service.runPayday(id, RUNNER);
+  assert.equal(owedRun.run.paidCount, 0);
+  assert.equal(owedRun.run.heldCount, 2);
+  assert.ok(owedRun.payslips.every((slip) => slip.status === "held"));
+  assert.match(owedRun.payslips[0]?.failureReason ?? "", /held and owed/);
   await ctx.service.fund(id, "anyone", 10n * RUSD);
-  const result = await ctx.service.runPayday(id, RUNNER);
-  assert.equal(result.run.period, 0);
+  const paid = await ctx.service.payHeld(id, EMPLOYER);
+  assert.equal(paid.length, 3);
+  assert.ok(ctx.service.payslips(id).every((slip) => slip.status === "claimed"));
 });
 
 test("withdraw is refused above free balance and allowed up to it", async () => {

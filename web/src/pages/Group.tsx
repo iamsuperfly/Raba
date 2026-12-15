@@ -183,7 +183,7 @@ export default function GroupPage({ id }: { id: string }) {
                       disabled={busy}
                       onClick={() =>
                         act(async () => {
-                          const r = await api.claimHeld(group.id, p.id, actor || p.address);
+                          const r = await api.claimHeld(group.id, p.id, actor || p.address, wallet.signMessage);
                           return `${rusd(r.payslip.amountCents)} ${ASSET} claimed for ${p.name}. The payslip is below.`;
                         })
                       }
@@ -208,7 +208,7 @@ export default function GroupPage({ id }: { id: string }) {
                     disabled={group.scheduleLocked || busy}
                     onClick={() =>
                       act(async () => {
-                        await api.removePerson(group.id, p.id, actor);
+                        await api.removePerson(group.id, p.id, actor, wallet.signMessage);
                         return `${p.name} was removed. They will not be paid from the next payday.`;
                       })
                     }
@@ -234,7 +234,7 @@ export default function GroupPage({ id }: { id: string }) {
                           const cents = parseRUSD(editForm.amount);
                           if (!editForm.name.trim() || !editForm.address.trim() || cents === null || cents <= 0)
                             throw new Error("Name, address, and an amount above zero are all needed.");
-                          await api.updatePerson(group.id, p.id, { name: editForm.name.trim(), address: editForm.address.trim(), amountCents: cents }, actor);
+                          await api.updatePerson(group.id, p.id, { name: editForm.name.trim(), address: editForm.address.trim(), amountCents: cents }, actor, wallet.signMessage);
                           setEditing(null);
                           return `${editForm.name.trim()} updated. The change applies from the next payday.`;
                         })
@@ -258,12 +258,39 @@ export default function GroupPage({ id }: { id: string }) {
               ? "Your connected wallet is the employer for this group."
               : wallet.address
                 ? "Your connected wallet is not the employer of this group. The service will refuse employer actions from other wallets."
-                : "Connect the employer wallet (JoyID Passkey or MetaMask) to fund, withdraw, or change this group. Anyone can still run payday."}
+                : "Connect the employer wallet (JoyID Passkey, MetaMask or SubWallet) to fund, withdraw, or change this group. Employer actions are signed. Anyone can still run payday."}
           </p>
 
           <div className="mt-7 grid gap-8 md:grid-cols-2">
             <div className="space-y-5">
-              <Field label="Fund the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the runner tip.`}>
+              {group.walletOwned && group.runwayPaydays < 3 && group.status === "open" && (
+                <Notice kind="plain">
+                  Runway under 3 paydays. Balance covers {group.runwayPaydays} paydays on the
+                  service, same in every browser. Top up from claimed {ASSET}. If a payday starts
+                  short, shares are held and owed. No wallet is auto debited.
+                </Notice>
+              )}
+              {group.heldCents > 0 && isEmployer && (
+                <div className="border border-pine-ink bg-pine-mist p-4">
+                  <p className="text-sm font-bold text-pine-ink">
+                    Held shares: {rusd(group.heldCents)} {ASSET}. After topping up, pay held shares
+                    oldest first.
+                  </p>
+                  <PrimaryButton
+                    className="mt-3 px-5 py-2 text-sm"
+                    disabled={busy}
+                    onClick={() =>
+                      act(async () => {
+                        await api.payHeld(group.id, actor, wallet.signMessage);
+                        return "Held shares paid oldest first where the group balance covers them.";
+                      })
+                    }
+                  >
+                    Pay held shares
+                  </PrimaryButton>
+                </div>
+              )}
+              <Field label="Fund the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the runner tip. Own groups fund from claimed ${ASSET} balance with a wallet signature.`}>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
                     <input className={`${inputCls} pr-14 font-mono`} value={fundAmt} onChange={(e) => setFundAmt(e.target.value)} placeholder="0.00" inputMode="decimal" />
@@ -275,7 +302,7 @@ export default function GroupPage({ id }: { id: string }) {
                       act(async () => {
                         const cents = parseRUSD(fundAmt);
                         if (cents === null || cents <= 0) throw new Error("Enter an amount above zero.");
-                        await api.fund(group.id, cents, actor);
+                        await api.fund(group.id, cents, actor, wallet.signMessage);
                         setFundAmt("");
                         return `Funded ${rusd(cents)} ${ASSET}. The runway above is up to date.`;
                       })
@@ -303,7 +330,7 @@ export default function GroupPage({ id }: { id: string }) {
                         if (cents === null || cents <= 0) throw new Error("Enter an amount above zero.");
                         if (cents > group.freeCents)
                           throw new Error(`That is more than the free balance. The most you can withdraw is ${rusd(Math.max(0, group.freeCents))} ${ASSET}.`);
-                        await api.withdraw(group.id, cents, actor);
+                        await api.withdraw(group.id, cents, actor, wallet.signMessage);
                         setWithdrawAmt("");
                         return `Withdrew ${rusd(cents)} ${ASSET} of free balance.`;
                       })
@@ -334,7 +361,7 @@ export default function GroupPage({ id }: { id: string }) {
                       disabled={busy}
                       onClick={() =>
                         act(async () => {
-                          await api.acceptHandover(group.id, actor);
+                          await api.acceptHandover(group.id, actor, wallet.signMessage);
                           return "Handover accepted. The new wallet is now the employer.";
                         })
                       }
@@ -356,7 +383,7 @@ export default function GroupPage({ id }: { id: string }) {
                       onClick={() =>
                         act(async () => {
                           if (!handoverTo.trim()) throw new Error("Enter the new employer wallet address.");
-                          await api.handover(group.id, handoverTo.trim(), actor);
+                          await api.handover(group.id, handoverTo.trim(), actor, wallet.signMessage);
                           setHandoverTo("");
                           return "Handover started. The new employer must connect and accept it here.";
                         })
@@ -390,7 +417,7 @@ export default function GroupPage({ id }: { id: string }) {
                           const cents = parseRUSD(newPerson.amount);
                           if (!newPerson.name.trim() || !newPerson.address.trim() || cents === null || cents <= 0)
                             throw new Error("Name, address, and an amount above zero are all needed.");
-                          await api.addPerson(group.id, { name: newPerson.name.trim(), address: newPerson.address.trim(), amountCents: cents }, actor);
+                          await api.addPerson(group.id, { name: newPerson.name.trim(), address: newPerson.address.trim(), amountCents: cents }, actor, wallet.signMessage);
                           setNewPerson({ name: "", address: "", amount: "" });
                           return `${newPerson.name.trim()} added. They are paid from the next payday.`;
                         })
@@ -420,7 +447,7 @@ export default function GroupPage({ id }: { id: string }) {
                     disabled={busy || group.status === "closed" || closeText.trim() !== group.name}
                     onClick={() =>
                       act(async () => {
-                        await api.closeGroup(group.id, closeText.trim(), actor);
+                        await api.closeGroup(group.id, closeText.trim(), actor, wallet.signMessage);
                         setCloseText("");
                         return "The group is closed. Payday will not run again.";
                       })

@@ -3,8 +3,7 @@ import { ccc, Provider, useCcc, useSigner } from "@ckb-ccc/connector-react";
 
 /*
   The CCC connector itself. Loaded lazily by wallet.tsx so the wallet code
-  never slows the first screen. JoyID Passkey and MetaMask are the only
-  signers offered, on CKB testnet.
+  never slows the first screen. JoyID Passkey first, MetaMask second, SubWallet when CCC offers it, on CKB testnet.
 */
 
 interface BridgeState {
@@ -12,6 +11,7 @@ interface BridgeState {
   walletName: string | null;
   open: () => void;
   disconnect: () => void;
+  signMessage: (message: string) => Promise<{ signature: string; identity: string; signType: string }>;
 }
 
 function BridgeInner({ onState }: { onState: (s: BridgeState) => void }) {
@@ -42,6 +42,8 @@ function BridgeInner({ onState }: { onState: (s: BridgeState) => void }) {
   openRef.current = open;
   const disconnectRef = React.useRef(disconnect);
   disconnectRef.current = disconnect;
+  const signerRef = React.useRef(signer);
+  signerRef.current = signer;
 
   React.useEffect(() => {
     onState({
@@ -49,6 +51,16 @@ function BridgeInner({ onState }: { onState: (s: BridgeState) => void }) {
       walletName: wallet?.name ?? null,
       open: () => openRef.current(),
       disconnect: () => disconnectRef.current(),
+      signMessage: async (message: string) => {
+        const current = signerRef.current;
+        if (!current) throw new Error("Connect your wallet first, then sign.");
+        const signed = await current.signMessage(message);
+        return {
+          signature: signed.signature,
+          identity: signed.identity,
+          signType: signed.signType,
+        };
+      },
     });
   }, [address, wallet?.name, onState]);
 
@@ -64,7 +76,7 @@ export default function CccBridge({ onState }: { onState: (s: BridgeState) => vo
       defaultClient={testnet}
       signerFilter={async (signerInfo, wallet) => {
         const label = `${wallet.name} ${signerInfo.name}`.toLowerCase();
-        return label.includes("joy") || label.includes("metamask");
+        return label.includes("joy") || label.includes("metamask") || label.includes("subwallet");
       }}
     >
       <BridgeInner onState={onState} />

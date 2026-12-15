@@ -189,7 +189,10 @@ has a wallet address and no Fiber node.
 ## Honest limits
 
 - Not audited. This is a hackathon build on testnet.
-- Employer checks are address based identification for the demo: the
+- Own group employer and claim actions need a fresh wallet signature,
+  checked against the named CKB testnet address, one use only. The demo
+  group is managed by the service on loopback only. Older address based
+  checks remain only inside that boundary: the
   caller states an address and the service compares strings. That is not
   proof of ownership. Signature verification is the production step, for
   employer actions, claims and runner identity alike.

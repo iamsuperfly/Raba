@@ -29,6 +29,7 @@
 // - Anyone can fund a group. Only the employer withdraws free balance.
 import { randomUUID } from "node:crypto";
 import type { PaymentRail, PayTarget } from "./rail.ts";
+import type { Treasury } from "./treasury.ts";
 import type { Store } from "./store.ts";
 import {
   DomainError,
@@ -36,6 +37,8 @@ import {
   MAX_PERIOD_SECONDS,
   MAX_RUNNER_TIP_BASE_UNITS,
   MIN_PERIOD_SECONDS,
+  TEST_DOLLAR_CLAIM_BASE_UNITS,
+  TEST_DOLLAR_CLAIM_COOLDOWN_MS,
   type Group,
   type LedgerEntry,
   type LedgerKind,
@@ -43,6 +46,7 @@ import {
   type Person,
   type RunRecord,
   type State,
+  type WalletAccount,
 } from "./types.ts";
 
 export interface PersonInput {
@@ -57,6 +61,7 @@ export interface PersonInput {
 export interface CreateGroupInput {
   name?: string;
   employer: string;
+  walletOwned?: boolean;
   people: PersonInput[];
   periodSeconds: number;
   firstPaydayAt: number;
@@ -111,6 +116,7 @@ function requireText(value: string | undefined, message: string): string {
 export class RabaService {
   private state: State;
   private rail: PaymentRail;
+  private treasury: Treasury | undefined;
   private store: Store;
   private clock: () => number;
   private locks = new Map<string, Promise<unknown>>();
@@ -119,11 +125,104 @@ export class RabaService {
     rail: PaymentRail;
     store: Store;
     clock?: () => number;
+    treasury?: Treasury;
   }) {
     this.rail = options.rail;
+    this.treasury = options.treasury;
     this.store = options.store;
     this.clock = options.clock ?? (() => Date.now());
     this.state = this.store.load();
+    this.state.wallets ??= [];
+    this.state.usedSignatures ??= [];
+  }
+
+  signatureUsed(hash: string): boolean {
+    return this.state.usedSignatures.includes(hash);
+  }
+
+  markSignatureUsed(hash: string): void {
+    this.state.usedSignatures.push(hash);
+    this.save();
+  }
+
+  walletAccount(address: string): WalletAccount {
+    let wallet = this.state.wallets.find((item) => item.address === address);
+    if (!wallet) {
+      wallet = {
+        address,
+        balanceBaseUnits: 0n,
+        totalClaimedBaseUnits: 0n,
+        claims: [],
+      };
+      this.state.wallets.push(wallet);
+    }
+    return wallet;
+  }
+
+  walletView(address: string) {
+    const wallet = this.state.wallets.find((item) => item.address === address);
+    const now = this.clock();
+    const nextClaimAt =
+      wallet?.lastClaimAt !== undefined
+        ? wallet.lastClaimAt + TEST_DOLLAR_CLAIM_COOLDOWN_MS
+        : undefined;
+    return {
+      address,
+      balanceBaseUnits: wallet?.balanceBaseUnits ?? 0n,
+      totalClaimedBaseUnits: wallet?.totalClaimedBaseUnits ?? 0n,
+      lastClaimAt: wallet?.lastClaimAt,
+      nextClaimAt,
+      canClaim: nextClaimAt === undefined || now >= nextClaimAt,
+      claimAmountBaseUnits: TEST_DOLLAR_CLAIM_BASE_UNITS,
+      claims: wallet?.claims ?? [],
+    };
+  }
+
+  async claimTestDollar(address: string) {
+    const who = requireText(address, "Connect your wallet first.");
+    return this.withLock(`wallet:${who}`, async () => {
+      const wallet = this.walletAccount(who);
+      const now = this.clock();
+      if (
+        wallet.lastClaimAt !== undefined &&
+        now < wallet.lastClaimAt + TEST_DOLLAR_CLAIM_COOLDOWN_MS
+      ) {
+        throw new DomainError(
+          "You already claimed test TUSD in the last 24 hours. Claim again after the cooldown.",
+          409,
+        );
+      }
+      if (!this.treasury) {
+        throw new DomainError("Test TUSD claiming is not set up on this service yet.", 503);
+      }
+      const { txHash } = await this.treasury.send(
+        who,
+        TEST_DOLLAR_CLAIM_BASE_UNITS,
+        "Raba test TUSD claim",
+      );
+      wallet.balanceBaseUnits += TEST_DOLLAR_CLAIM_BASE_UNITS;
+      wallet.totalClaimedBaseUnits += TEST_DOLLAR_CLAIM_BASE_UNITS;
+      wallet.lastClaimAt = now;
+      wallet.claims.push({
+        txHash,
+        amountBaseUnits: TEST_DOLLAR_CLAIM_BASE_UNITS,
+        timestamp: now,
+      });
+      this.save();
+      return { wallet: this.walletView(who), txHash };
+    });
+  }
+
+  myGroups(address: string): GroupView[] {
+    return this.state.groups
+      .filter((group) => group.employer === address)
+      .map((group) => this.view(group));
+  }
+
+  heldFor(address: string): Payslip[] {
+    return this.state.payslips.filter(
+      (slip) => slip.status === "held" && slip.claimableBy.includes(address),
+    );
   }
 
   // One queue per group. Run payday, claim, withdraw and schedule changes
@@ -346,6 +445,7 @@ export class RabaService {
       processedPeriods: 0,
       closed: false,
       createdAt: this.clock(),
+      walletOwned: Boolean(input.walletOwned),
     };
     this.state.groups.push(group);
     this.save();
@@ -376,6 +476,19 @@ export class RabaService {
       if (typeof amountBaseUnits !== "bigint" || amountBaseUnits <= 0n) {
         throw new DomainError("The funding amount must be more than zero.");
       }
+      if (group.walletOwned) {
+        if (funder !== group.employer) {
+          throw new DomainError("Only the group owner can fund this group from claimed TUSD.", 403);
+        }
+        const wallet = this.walletAccount(funder);
+        if (wallet.balanceBaseUnits < amountBaseUnits) {
+          throw new DomainError(
+            "Your claimed TUSD balance in Raba is below that amount. Claim test TUSD first, or fund a smaller amount.",
+            409,
+          );
+        }
+        wallet.balanceBaseUnits -= amountBaseUnits;
+      }
       group.balanceBaseUnits += amountBaseUnits;
       this.ledger(group, "fund", amountBaseUnits, funder, "Group funded.");
       this.save();
@@ -401,12 +514,15 @@ export class RabaService {
           409,
         );
       }
-      const result = await this.safePay({
-        to: targetForAddress(group.employer),
-        amountBaseUnits,
-        description: `Raba withdrawal from ${group.name}`,
-        idempotencyKey: `withdraw:${group.id}:${randomUUID()}`,
-      });
+      const result =
+        group.walletOwned && this.treasury
+          ? await this.treasuryPay(group.employer, amountBaseUnits, `Raba withdrawal from ${group.name}`)
+          : await this.safePay({
+              to: targetForAddress(group.employer),
+              amountBaseUnits,
+              description: `Raba withdrawal from ${group.name}`,
+              idempotencyKey: `withdraw:${group.id}:${randomUUID()}`,
+            });
       if (!result.ok) {
         throw new DomainError(
           `The withdrawal could not be sent. ${result.reason}`,
@@ -611,6 +727,65 @@ export class RabaService {
     }
   }
 
+  private async treasuryPay(address: string, amountBaseUnits: bigint, description: string) {
+    try {
+      const { txHash } = await (this.treasury as Treasury).send(address, amountBaseUnits, description);
+      return { ok: true as const, paymentHash: txHash, feeBaseUnits: 0n };
+    } catch (error) {
+      return {
+        ok: false as const,
+        reason: error instanceof Error ? error.message : "The on-chain payment could not be sent.",
+      };
+    }
+  }
+
+  private async payout(group: Group, slip: Payslip, target: { nodePubkey?: string; ckbAddress?: string; invoice?: string }, description: string, idempotencyKey: string) {
+    const address = target.ckbAddress;
+    if (address && address.startsWith("ckt1") && this.treasury && (group.walletOwned || slip.kind === "tip" || slip.claimableBy.includes(address))) {
+      return this.treasuryPay(address, slip.amountBaseUnits, description);
+    }
+    return this.safePay({
+      to: { label: slip.personName, nodePubkey: target.nodePubkey, ckbAddress: target.ckbAddress, invoice: target.invoice },
+      amountBaseUnits: slip.amountBaseUnits,
+      description,
+      idempotencyKey,
+    });
+  }
+
+  async payHeld(groupId: string, employer: string): Promise<Payslip[]> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      const held = this.state.payslips
+        .filter((slip) => slip.groupId === groupId && slip.status === "held")
+        .sort((a, b) => a.period - b.period || a.timestamp - b.timestamp);
+      const paid: Payslip[] = [];
+      for (const slip of held) {
+        const person = group.people.find((item) => item.id === slip.personId);
+        const target = slip.kind === "tip"
+          ? { ckbAddress: slip.claimableBy[0] }
+          : { nodePubkey: person?.payeeNodePubkey, ckbAddress: person?.ckbAddress, invoice: person?.invoice };
+        slip.attempts += 1;
+        const result = await this.payout(group, slip, target, `Raba held payday, ${group.name}, period ${slip.period + 1}`, `${slip.id}:pay-held:${slip.attempts}`);
+        if (!result.ok) {
+          slip.failureReason = result.reason;
+          this.save();
+          continue;
+        }
+        slip.status = "claimed";
+        slip.paymentHash = result.paymentHash;
+        slip.feeBaseUnits = result.feeBaseUnits;
+        slip.failureReason = undefined;
+        slip.claimedAt = this.clock();
+        group.balanceBaseUnits -= slip.amountBaseUnits;
+        this.ledger(group, slip.kind === "tip" ? "tip_claimed" : "payment_claimed", slip.amountBaseUnits, slip.personName, `Held share for period ${slip.period + 1} paid after top up.`, { period: slip.period, payslipId: slip.id, paymentHash: result.paymentHash });
+        paid.push(slip);
+        this.save();
+      }
+      return paid;
+    });
+  }
+
   async runPayday(groupId: string, runner: string): Promise<RunResult> {
     return this.withLock(groupId, async () => {
       const group = this.findGroup(groupId);
@@ -637,12 +812,7 @@ export class RabaService {
       const period = group.processedPeriods; // oldest unpaid period first
       const needed = view.periodTotalBaseUnits + group.runnerTipBaseUnits;
       const available = group.balanceBaseUnits - view.totalHeldBaseUnits;
-      if (available < needed) {
-        throw new DomainError(
-          "This group does not hold enough to pay this payday in full. Fund the group, then run payday again.",
-          409,
-        );
-      }
+      const insufficient = available < needed;
 
       // Advance the counter, write a held payslip for every person and
       // for the tip, and save, all before any payment is attempted.
@@ -693,17 +863,9 @@ export class RabaService {
       for (const [index, person] of group.people.entries()) {
         const slip = payslips[index] as Payslip;
         slip.attempts += 1;
-        const result = await this.safePay({
-          to: {
-            label: person.payeeLabel,
-            nodePubkey: person.payeeNodePubkey,
-            ckbAddress: person.ckbAddress,
-            invoice: person.invoice,
-          },
-          amountBaseUnits: person.amountBaseUnits,
-          description: `Raba payday, ${group.name}, period ${period + 1}`,
-          idempotencyKey: `${group.id}:${period}:${person.id}`,
-        });
+        const result = insufficient
+          ? { ok: false as const, reason: "The group balance does not cover this payday yet. This share is held and owed. The owner tops up, then held shares are paid oldest first. No money is pulled from any wallet automatically." }
+          : await this.payout(group, slip, { nodePubkey: person.payeeNodePubkey, ckbAddress: person.ckbAddress, invoice: person.invoice }, `Raba payday, ${group.name}, period ${period + 1}`, `${group.id}:${period}:${person.id}`);
         slip.timestamp = this.clock();
         if (result.ok) {
           paidCount += 1;
@@ -740,12 +902,16 @@ export class RabaService {
       let tipStatus: RunRecord["tipStatus"] = "none";
       if (tipSlip) {
         tipSlip.attempts += 1;
-        const tipResult = await this.safePay({
-          to: targetForAddress(runnerAddress),
-          amountBaseUnits: group.runnerTipBaseUnits,
-          description: `Raba runner tip, ${group.name}, period ${period + 1}`,
-          idempotencyKey: `${group.id}:${period}:tip`,
-        });
+        const tipResult = insufficient
+          ? { ok: false as const, reason: "The group balance does not cover this payday yet. This tip is held and owed until the owner tops up." }
+          : group.walletOwned && runnerAddress.startsWith("ckt1") && this.treasury
+            ? await this.treasuryPay(runnerAddress, group.runnerTipBaseUnits, `Raba runner tip, ${group.name}, period ${period + 1}`)
+            : await this.safePay({
+                to: targetForAddress(runnerAddress),
+                amountBaseUnits: group.runnerTipBaseUnits,
+                description: `Raba runner tip, ${group.name}, period ${period + 1}`,
+                idempotencyKey: `${group.id}:${period}:tip`,
+              });
         tipSlip.timestamp = this.clock();
         tipStatus = tipResult.ok ? "paid" : "held";
         if (tipResult.ok) {
@@ -824,17 +990,17 @@ export class RabaService {
         );
       }
       slip.attempts += 1;
-      const result = await this.safePay({
-        to: {
-          label: slip.personName,
+      const result = await this.payout(
+        group,
+        slip,
+        {
           nodePubkey: target?.nodePubkey ?? guessPubkey(who),
           ckbAddress: target?.ckbAddress ?? who,
           invoice: target?.invoice,
         },
-        amountBaseUnits: slip.amountBaseUnits,
-        description: `Raba held share claim, ${group.name}, period ${slip.period + 1}`,
-        idempotencyKey: `${slip.id}:claim:${slip.attempts}`,
-      });
+        `Raba held share claim, ${group.name}, period ${slip.period + 1}`,
+        `${slip.id}:claim:${slip.attempts}`,
+      );
       if (!result.ok) {
         slip.failureReason = result.reason;
         this.save();

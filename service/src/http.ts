@@ -16,6 +16,12 @@ import type { GroupView, PersonInput, ProofData, RabaService } from "./domain.ts
 import { formatRusd, readAmount } from "./money.ts";
 import { serveStatic } from "./staticFiles.ts";
 import {
+  readAuth,
+  requireSignedAction,
+  verifyWalletSignature,
+  type SignatureVerifier,
+} from "./auth.ts";
+import {
   DomainError,
   type Group,
   type LedgerEntry,
@@ -67,6 +73,7 @@ export function groupJson(view: GroupView) {
     freeBaseUnits: view.freeBaseUnits.toString(),
     freeRUSD: formatRusd(view.freeBaseUnits),
     runwayPeriods: view.runwayPeriods.toString(),
+    walletOwned: Boolean(group.walletOwned),
     closed: group.closed,
     closedAt: group.closedAt ?? null,
     createdAt: group.createdAt,
@@ -231,6 +238,7 @@ export interface HttpServerOptions {
   // Built web app directory to serve for non-API GET paths, with SPA
   // fallback. Unset in local API-only runs.
   staticDir?: string;
+  verifier?: SignatureVerifier;
 }
 
 export function createHttpServer(
@@ -238,12 +246,73 @@ export function createHttpServer(
   options: HttpServerOptions = {},
 ): Server {
   const asset = options.asset ?? assetInfoFromEnv();
+  const verifier = options.verifier ?? verifyWalletSignature;
   const bootstrapStatus =
     options.bootstrapStatus ??
     ((): BootstrapStatus => ({
       state: "local",
       detail: "Local run, no hosted bootstrap.",
     }));
+  const isLoopback = (request: IncomingMessage) => {
+    const addr = request.socket.remoteAddress ?? "";
+    return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+  };
+  const signed = async (
+    action: string,
+    address: string,
+    details: string[],
+    body: Body,
+  ) => {
+    await requireSignedAction({
+      action,
+      address,
+      details,
+      auth: readAuth(body),
+      verifier,
+      now: Date.now(),
+      isUsed: (hash) => service.signatureUsed(hash),
+      markUsed: (hash) => service.markSignatureUsed(hash),
+    });
+  };
+  const guardEmployer = async (
+    request: IncomingMessage,
+    action: string,
+    groupId: string,
+    address: string,
+    details: string[],
+    body: Body,
+  ) => {
+    const group = service.getGroup(groupId).group;
+    if (group.walletOwned) {
+      await signed(action, address, details, body);
+    } else if (!isLoopback(request)) {
+      throw new DomainError(
+        "This is the hosted demo group. It is funded and managed by the service, not by a visitor wallet. Create your own group to use claimed TUSD.",
+        403,
+      );
+    }
+  };
+  const walletJson = (address: string) => {
+    const w = service.walletView(address);
+    return {
+      address: w.address,
+      balanceBaseUnits: w.balanceBaseUnits.toString(),
+      balanceRUSD: formatRusd(w.balanceBaseUnits),
+      totalClaimedBaseUnits: w.totalClaimedBaseUnits.toString(),
+      claimAmountBaseUnits: w.claimAmountBaseUnits.toString(),
+      claimAmountRUSD: formatRusd(w.claimAmountBaseUnits),
+      canClaim: w.canClaim,
+      lastClaimAt: w.lastClaimAt ?? null,
+      nextClaimAt: w.nextClaimAt ?? null,
+      claims: w.claims.map((claim) => ({
+        txHash: claim.txHash,
+        amountBaseUnits: claim.amountBaseUnits.toString(),
+        amountRUSD: formatRusd(claim.amountBaseUnits),
+        timestamp: claim.timestamp,
+        explorerUrl: `https://explorer.nervos.org/aggron/transaction/${claim.txHash}`,
+      })),
+    };
+  };
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? "/", "http://localhost");
@@ -273,6 +342,29 @@ export function createHttpServer(
           bootstrap,
           ready: bootstrap.state === "ready" || bootstrap.state === "local",
         });
+      }
+      if (parts[0] === "wallets" && parts[1]) {
+        const address = decodeURIComponent(parts[1]);
+        const body = method === "GET" ? {} : await readBody(request);
+        if (parts.length === 2 && method === "GET") {
+          return send(response, 200, { wallet: walletJson(address) });
+        }
+        if (parts[2] === "claim-test-dollar" && method === "POST") {
+          await signed("claim-test-dollar", address, ["AmountBaseUnits: 1000100000000"], body);
+          const result = await service.claimTestDollar(address);
+          return send(response, 200, {
+            wallet: walletJson(address),
+            txHash: result.txHash,
+            explorerUrl: `https://explorer.nervos.org/aggron/transaction/${result.txHash}`,
+          });
+        }
+        if (parts[2] === "groups" && method === "GET") {
+          return send(response, 200, { groups: service.myGroups(address).map(groupJson) });
+        }
+        if (parts[2] === "held" && method === "GET") {
+          return send(response, 200, { payslips: service.heldFor(address).map(payslipJson) });
+        }
+        throw new DomainError("That route was not found.", 404);
       }
       if (parts[0] !== "groups") {
         if (method === "GET" && options.staticDir) {
@@ -304,9 +396,21 @@ export function createHttpServer(
             typeof body.periodSeconds === "number"
               ? body.periodSeconds
               : Number(body.periodSeconds);
+          const employer = employerOf(request, body);
+          const walletOwned = !isLoopback(request);
+          if (walletOwned) {
+            await signed("create-group", employer, [
+              `Name: ${text(body, "name") ?? ""}`,
+              `PeriodSeconds: ${periodSeconds}`,
+              `FirstPaydayAt: ${firstPaydayAt(body)}`,
+              `RunnerTipBaseUnits: ${(readAmount(body, "runnerTip", false) ?? 0n).toString()}`,
+              `People: ${people.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${person.amountBaseUnits.toString()}`).join(";")}`,
+            ], body);
+          }
           const view = service.createGroup({
             name: text(body, "name"),
-            employer: employerOf(request, body),
+            employer,
+            walletOwned,
             people,
             periodSeconds,
             firstPaydayAt: firstPaydayAt(body),
@@ -331,6 +435,7 @@ export function createHttpServer(
         return send(response, 200, proofJson(service.proof(groupId)));
       }
       if (action === "fund" && method === "POST") {
+        await guardEmployer(request, "fund-group", groupId, text(body, "from") ?? "", [`Group: ${groupId}`, `AmountBaseUnits: ${(readAmount(body, "amount") as bigint).toString()}`], body);
         const view = await service.fund(
           groupId,
           text(body, "from") ?? "",
@@ -339,6 +444,7 @@ export function createHttpServer(
         return send(response, 200, { group: groupJson(view) });
       }
       if (action === "withdraw" && method === "POST") {
+        await guardEmployer(request, "withdraw", groupId, employerOf(request, body), [`Group: ${groupId}`, `AmountBaseUnits: ${(readAmount(body, "amount") as bigint).toString()}`], body);
         const view = await service.withdraw(
           groupId,
           employerOf(request, body),
@@ -347,10 +453,12 @@ export function createHttpServer(
         return send(response, 200, { group: groupJson(view) });
       }
       if (action === "people" && parts.length === 3 && method === "POST") {
+        const person = personInput(body);
+        await guardEmployer(request, "add-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `Person: ${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${person.amountBaseUnits.toString()}`], body);
         const view = await service.addPerson(
           groupId,
           employerOf(request, body),
-          personInput(body),
+          person,
         );
         return send(response, 201, { group: groupJson(view) });
       }
@@ -358,6 +466,7 @@ export function createHttpServer(
         const personId = parts[3] ?? "";
         if (method === "PATCH") {
           const amount = readAmount(body, "amount", false);
+          await guardEmployer(request, "update-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `PersonId: ${personId}`, `Name: ${text(body, "name") ?? ""}`, `Address: ${text(body, "ckbAddress") || text(body, "payeeNodePubkey") || text(body, "invoice") || ""}`, `AmountBaseUnits: ${amount?.toString() ?? ""}`], body);
           const view = await service.updatePerson(
             groupId,
             employerOf(request, body),
@@ -375,6 +484,7 @@ export function createHttpServer(
           return send(response, 200, { group: groupJson(view) });
         }
         if (method === "DELETE") {
+          await guardEmployer(request, "remove-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `PersonId: ${personId}`], body);
           const view = await service.removePerson(
             groupId,
             employerOf(request, body),
@@ -384,12 +494,14 @@ export function createHttpServer(
         }
       }
       if (action === "close" && method === "POST") {
+        await guardEmployer(request, "close-group", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
         const view = await service.close(groupId, employerOf(request, body));
         return send(response, 200, { group: groupJson(view) });
       }
       if (action === "handover" && method === "POST") {
         const step = parts[3];
         if (step === "start") {
+          await guardEmployer(request, "handover-start", groupId, employerOf(request, body), [`Group: ${groupId}`, `NewEmployer: ${text(body, "newEmployer") ?? ""}`], body);
           const view = await service.startHandover(
             groupId,
             employerOf(request, body),
@@ -398,6 +510,7 @@ export function createHttpServer(
           return send(response, 200, { group: groupJson(view) });
         }
         if (step === "cancel") {
+          await guardEmployer(request, "handover-cancel", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
           const view = await service.cancelHandover(
             groupId,
             employerOf(request, body),
@@ -405,12 +518,24 @@ export function createHttpServer(
           return send(response, 200, { group: groupJson(view) });
         }
         if (step === "accept") {
+          const group = service.getGroup(groupId).group;
+          if (group.walletOwned) {
+            await signed("handover-accept", text(body, "newEmployer") ?? employerOf(request, body), [`Group: ${groupId}`], body);
+          }
           const view = await service.acceptHandover(
             groupId,
             text(body, "newEmployer") ?? employerOf(request, body),
           );
           return send(response, 200, { group: groupJson(view) });
         }
+      }
+      if (action === "pay-held" && method === "POST") {
+        await guardEmployer(request, "pay-held", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
+        const paid = await service.payHeld(groupId, employerOf(request, body));
+        return send(response, 200, {
+          payslips: paid.map(payslipJson),
+          group: groupJson(service.getGroup(groupId)),
+        });
       }
       if (action === "run" && method === "POST") {
         const result = await service.runPayday(
@@ -425,6 +550,10 @@ export function createHttpServer(
         });
       }
       if (action === "claim" && method === "POST") {
+        const claimant = text(body, "claimant") ?? "";
+        if (claimant.startsWith("ckt1")) {
+          await signed("claim-held", claimant, [`Group: ${groupId}`, `Payslip: ${text(body, "payslipId") ?? ""}`], body);
+        }
         const slip = await service.claimHeld(
           groupId,
           text(body, "payslipId") ?? "",
