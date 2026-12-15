@@ -218,6 +218,15 @@ Testnet funds locked in a channel from a wiped boot cannot be
 recovered without its state, the faucets refill the demo. That is
 fine for testnet, and it is the main limit of the free tier setup.
 
+Persistent state setup: run `supabase/schema.sql` once in the Supabase
+SQL editor (or the management API) for the project that will hold Raba
+state. It creates the service-only `raba_state` table with row level
+security on, no policies, and no anon or authenticated grants. Then set
+`RABA_SUPABASE_URL` and `RABA_SUPABASE_SERVICE_ROLE_KEY` on the host
+only. The service upserts its API data there on every save and flushes
+before answering a change. Wallet TUSD balance is not stored there as
+truth, it is read live from CKB testnet on every wallet request.
+
 To deploy: create the service from `render.yaml` on Render, set the
 three secret environment variables named above on Render, and deploy.
 Everything else is already in the blueprint. The TUSD type script

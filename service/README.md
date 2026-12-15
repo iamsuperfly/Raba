@@ -159,7 +159,7 @@ local demo only. The server entrypoint never picks it by default.
 
 ## Storage
 
-Hosted state is persistent in Supabase Postgres through its REST API:
+Hosted state is persistent in Supabase Postgres through its REST API. Schema lives in `supabase/schema.sql` at the repo root, run it once per project:
 the whole service state is one JSON row in the service-only
 `raba_state` table, upserted on every save, flushed before the HTTP
 layer answers a change and on SIGTERM. Groups, payslips, claim records
