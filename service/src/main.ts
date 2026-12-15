@@ -6,8 +6,9 @@
 // - PORT: the host sets it (Render does), default 8787 locally.
 // - RABA_ASSET_SYMBOL and RABA_ASSET_NOTE: what amounts are really
 //   paid in, shown on /info and /health. Default RUSD. The hosted
-//   demo sets cWBTC with a plain note, because RUSD is not available
-//   yet and no payment here may claim to be RUSD.
+//   demo bootstrap sets TUSD, Test Dollar, a self-issued test
+//   stablecoin, because the RUSD faucet is down and no payment here
+//   may claim to be RUSD.
 // - RABA_STATIC_DIR: built web app to serve beside the API, so the
 //   hosted demo is one origin. Unset locally, where Vite serves web.
 // - RABA_BOOTSTRAP_STATUS_FILE: small JSON file the bootstrap script

@@ -43,6 +43,49 @@ function useProofPath(): string {
   return path;
 }
 
+const NavIcon = ({ label, size = 22 }: { label: string; size?: number }) => {
+  const common = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2.2,
+    strokeLinecap: "square" as const,
+    strokeLinejoin: "miter" as const,
+    "aria-hidden": true,
+  };
+  if (label === "Home")
+    return (
+      <svg {...common}>
+        <path d="M3 11 L12 3 L21 11" />
+        <path d="M5 9.5 V21 H19 V9.5" />
+        <path d="M9.5 21 V14 H14.5 V21" />
+      </svg>
+    );
+  if (label === "Create group")
+    return (
+      <svg {...common}>
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 21 C2.5 16.5 5.5 14 9 14 C12.5 14 15.5 16.5 15.5 21" />
+        <path d="M18.5 5 V13 M14.5 9 H22.5" />
+      </svg>
+    );
+  if (label === "Proof")
+    return (
+      <svg {...common}>
+        <path d="M12 3 L20 5.5 V11 C20 16 16.5 19.5 12 21 C7.5 19.5 4 16 4 11 V5.5 Z" />
+        <path d="M8.5 11.5 L11 14 L15.5 9" />
+      </svg>
+    );
+  return (
+    <svg {...common}>
+      <path d="M5 3 H19 V21 H5 Z" />
+      <path d="M8.5 8 H15.5 M8.5 12 H15.5 M8.5 16 H12.5" />
+    </svg>
+  );
+};
+
 export function Header({ route }: { route: string }) {
   const wallet = useWallet();
   const proofPath = useProofPath();
@@ -59,80 +102,100 @@ export function Header({ route }: { route: string }) {
         ? route === "/"
         : route.startsWith(p.split("/").slice(0, 2).join("/"));
   return (
-    <header className="sticky top-0 z-40 border-b border-pine/15 bg-cream/90 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6">
-        <button onClick={() => go("/")} className="logo-link flex shrink-0 items-center gap-2.5 text-left" aria-label="Raba home">
-          <img src="/raba-logo.svg" alt="" className="logo-mark h-10 w-10 rounded-full ring-1 ring-pine/20" />
-          <span className="font-display text-[26px] font-black leading-none tracking-tight text-pine">Raba</span>
-        </button>
-        <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="Main">
+    <>
+      <div className="mx-auto w-full max-w-[1240px] px-4">
+        <header className="flex items-center justify-between gap-3 bg-pine-ink px-4 py-2.5 text-cream">
+          <button onClick={() => go("/")} className="logo-link flex min-w-0 items-center gap-2.5 text-left" aria-label="Raba home">
+            <img src="/raba-logo.svg" alt="" className="logo-mark block h-8 w-8 shrink-0" />
+            <span className="min-w-0">
+              <span className="block text-[20px] font-extrabold leading-none tracking-[0.04em]">RABA</span>
+              <span className="mt-1 block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.08em] text-cream/60 sm:text-[11px]">
+                <span className="sm:hidden">Payday on Fiber</span>
+                <span className="hidden sm:inline">Scheduled payday on Fiber</span>
+              </span>
+            </span>
+          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {wallet.address ? (
+              <>
+                <span className="hidden text-right sm:block">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-cream/60">
+                    {wallet.walletName ?? "Wallet"} on CKB testnet
+                  </span>
+                  <span className="block font-mono text-xs font-bold text-cream" title={wallet.address}>
+                    {shortAddress(wallet.address)}
+                  </span>
+                </span>
+                <button
+                  onClick={wallet.disconnect}
+                  className="press whitespace-nowrap border border-pine bg-pine px-3.5 py-2 text-sm font-bold text-cream hover:bg-pine-deep sm:px-4"
+                >
+                  Disconnect
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={wallet.connect}
+                className="press whitespace-nowrap border border-pine bg-pine px-3.5 py-2 text-sm font-bold text-cream hover:bg-pine-deep sm:px-4"
+              >
+                Connect wallet
+              </button>
+            )}
+          </div>
+        </header>
+        <nav className="hidden items-center gap-2 border-b-2 border-pine-ink py-3 md:flex" aria-label="Main">
           {links.map(([label, path]) => (
             <button
               key={label}
               onClick={() => go(path)}
               data-active={active(label, path)}
               aria-current={active(label, path) ? "page" : undefined}
-              className={`nav-pill whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-semibold ${
-                active(label, path) ? "bg-pine text-cream" : "text-pine-ink/70 hover:bg-pine/10 hover:text-pine"
+              className={`nav-pill flex items-center gap-2 whitespace-nowrap border-2 border-pine-ink px-4 py-2 text-sm font-bold ${
+                active(label, path)
+                  ? "bg-pine-ink text-pine-soft"
+                  : "bg-white text-pine-ink hover:bg-cream"
               }`}
             >
+              <NavIcon label={label} size={17} />
               {label}
             </button>
           ))}
+          <span className="ml-auto text-[13px] font-semibold text-pine-ink/70">
+            Live on Fiber testnet · {ASSET}
+          </span>
         </nav>
-        <div className="ml-auto flex items-center gap-2">
-          {wallet.address ? (
-            <>
-              <span className="hidden text-right sm:block">
-                <span className="block text-[11px] font-semibold uppercase tracking-wider text-pine/70">
-                  {wallet.walletName ?? "Wallet"} on CKB testnet
-                </span>
-                <span className="block font-mono text-xs text-pine-ink" title={wallet.address}>
-                  {shortAddress(wallet.address)}
-                </span>
-              </span>
-              <button
-                onClick={wallet.disconnect}
-                className="press rounded-full border border-pine/30 px-3.5 py-2 text-sm font-semibold text-pine hover:bg-pine hover:text-cream"
-              >
-                Disconnect
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={wallet.connect}
-              className="press whitespace-nowrap rounded-full bg-pine px-3.5 py-2 text-sm font-bold text-cream shadow-[0_2px_0_#00291b] hover:bg-pine-deep sm:px-4"
-            >
-              Connect wallet
-            </button>
-          )}
-        </div>
       </div>
-      <nav className="flex gap-1.5 px-4 pb-2.5 md:hidden" aria-label="Main mobile">
+      <nav
+        className="fixed inset-x-0 bottom-0 z-40 flex border-t-2 border-pine-ink bg-white md:hidden"
+        aria-label="Main mobile"
+      >
         {links.map(([label, path]) => (
           <button
             key={label}
             onClick={() => go(path)}
             data-active={active(label, path)}
             aria-current={active(label, path) ? "page" : undefined}
-            className={`nav-pill min-w-0 whitespace-nowrap rounded-full px-0.5 py-1.5 text-[13px] font-semibold ${label === "Create group" ? "flex-[1.5]" : "flex-1"} ${
-              active(label, path) ? "bg-pine text-cream" : "bg-pine/10 text-pine"
+            className={`flex min-w-0 flex-1 flex-col items-center gap-1 border-r border-pine-ink px-1 pb-2 pt-2.5 last:border-r-0 ${
+              active(label, path) ? "bg-pine-ink text-pine-soft" : "bg-white text-pine-ink"
             }`}
           >
-            {label}
+            <NavIcon label={label} size={23} />
+            <span className="whitespace-nowrap text-[11px] font-bold leading-none">
+              {label === "Create group" ? "Create" : label}
+            </span>
           </button>
         ))}
       </nav>
-    </header>
+    </>
   );
 }
 
 export function DemoNotice({ demo }: { demo: boolean }) {
   if (!demo) return null;
   return (
-    <div className="border-b border-pine/20 bg-pine text-cream" role="status">
-      <p className="mx-auto max-w-7xl px-3 py-1.5 text-center text-xs font-medium leading-snug sm:px-6 sm:py-2 sm:text-[13px]">
-        <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-cream live-dot align-middle sm:mr-2 sm:h-2 sm:w-2" />
+    <div className="border-b border-pine-ink bg-pine text-cream" role="status">
+      <p className="mx-auto max-w-[1240px] px-3 py-1.5 text-center text-xs font-medium leading-snug sm:py-2 sm:text-[13px]">
+        <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-none bg-cream live-dot align-middle sm:mr-2 sm:h-2 sm:w-2" />
         <span className="sm:hidden">Demo data: the Raba service is offline. Not live money. Resets on reload.</span>
         <span className="hidden sm:inline">
           Demo data is showing because the Raba service is offline. Figures here are for trying the
@@ -186,7 +249,7 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
   return (
     <article
       style={{ animationDelay: `${delayMs}ms` }}
-      className="payslip-in card-lift relative overflow-hidden rounded-2xl border border-pine/20 bg-cream-3 p-4 shadow-[0_1px_0_rgba(0,97,60,0.12)]"
+      className="payslip-in card-lift relative overflow-hidden border-2 border-pine-ink bg-white p-4"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -204,7 +267,7 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
       <p className="mt-3 font-mono text-[26px] font-bold leading-none text-pine">
         {rusd(slip.amountCents)} <span className="text-sm font-semibold">{ASSET}</span>
       </p>
-      <dl className="mt-3 space-y-1 border-t border-dashed border-pine/25 pt-3 text-xs text-pine-ink/70">
+      <dl className="mt-3 space-y-1 border-t border-dashed border-pine-ink pt-3 text-xs text-pine-ink/70">
         <div className="flex justify-between gap-2">
           <dt>Payday</dt>
           <dd className="font-mono">#{slip.periodIndex}</dd>
@@ -257,7 +320,7 @@ export function Field({
 }
 
 export const inputCls =
-  "w-full rounded-xl border border-pine/30 bg-cream-3 px-3.5 py-2.5 text-[15px] text-pine-ink placeholder:text-pine-ink/35 transition";
+  "w-full rounded-none border-2 border-pine-ink bg-white px-3.5 py-2.5 text-[15px] font-medium text-pine-ink placeholder:text-pine-ink/40 transition";
 
 export function PrimaryButton({
   children,
@@ -274,7 +337,7 @@ export function PrimaryButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`press rounded-full bg-pine px-6 py-3 text-[15px] font-bold text-cream shadow-[0_3px_0_#00291b] hover:bg-pine-deep disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      className={`press rounded-none border-2 border-pine-ink bg-pine px-6 py-3 text-[15px] font-extrabold text-cream shadow-[4px_4px_0_#02120b] hover:bg-pine-deep disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
     >
       {children}
     </button>
@@ -296,7 +359,7 @@ export function GhostButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`press rounded-full border border-pine/35 px-5 py-2.5 text-sm font-bold text-pine hover:bg-pine hover:text-cream disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      className={`press rounded-none border-2 border-pine-ink bg-white px-5 py-2.5 text-sm font-extrabold text-pine-ink shadow-[4px_4px_0_#02120b] hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
     >
       {children}
     </button>
@@ -307,10 +370,10 @@ export function Notice({ kind, children }: { kind: "good" | "plain"; children: R
   return (
     <div
       role="status"
-      className={`notice-in rounded-2xl border px-4 py-3 text-sm font-medium leading-relaxed ${
+      className={`notice-in rounded-none border-2 border-pine-ink px-4 py-3 text-sm font-semibold leading-relaxed shadow-[4px_4px_0_#02120b] ${
         kind === "good"
           ? "border-pine bg-pine text-cream"
-          : "border-pine/30 bg-pine-mist text-pine-ink"
+          : "border-pine-ink bg-pine-mist text-pine-ink"
       }`}
     >
       {children}
@@ -328,9 +391,9 @@ export function GroupFacts({ group }: { group: Group }) {
     ["Schedule", periodLabel(group.periodSeconds)],
   ];
   return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-pine/20 bg-pine/20 sm:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-px overflow-hidden border-2 border-pine-ink bg-pine-ink shadow-[6px_6px_0_#02120b] sm:grid-cols-3">
       {facts.map(([k, v]) => (
-        <div key={k} className="bg-cream-3 px-4 py-3.5">
+        <div key={k} className="bg-white px-4 py-3.5">
           <dt className="text-[11px] font-bold uppercase tracking-wider text-pine/70">{k}</dt>
           <dd className="mt-1 font-mono text-[15px] font-bold text-pine-ink">{v}</dd>
         </div>
@@ -344,56 +407,58 @@ export function Footer() {
   const links: { label: string; path?: string; href?: string }[] = [
     { label: "Create group", path: "/create" },
     { label: "Proof", path: proofPath },
-    { label: "Docs", path: "/docs" },
+    { label: "Raba docs", path: "/docs" },
     { label: "GitHub", href: "https://github.com/iamsuperfly/Raba" },
   ];
   return (
-    <footer className="dark-ledger bg-pine text-cream">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr] md:gap-8">
-        <div>
-          <button onClick={() => go("/")} className="logo-link flex items-center gap-3 text-left" aria-label="Raba home">
-            <img src="/raba-logo.svg" alt="" className="logo-mark h-11 w-11 rounded-full ring-1 ring-cream/30" />
-            <span className="font-display text-3xl font-black leading-none tracking-tight">Raba</span>
-          </button>
-          <p className="mt-4 max-w-sm leading-relaxed text-cream/80">
-            Raba pays your group on schedule. Put people and amounts in once, fund it, and anyone
-            can run payday when it lands. Everyone is paid once, with a payslip to prove it.
-          </p>
-        </div>
-        <nav aria-label="Footer">
-          <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/60">Go to</p>
-          <ul className="mt-4 space-y-2.5 font-semibold">
-            {links.map((l) => (
-              <li key={l.label}>
-                {l.href ? (
-                  <a href={l.href} target="_blank" rel="noreferrer" className="footer-link">
+    <footer className="mt-14 w-full overflow-hidden border-t-[3px] border-pine bg-pine-ink text-cream">
+        <div className="w-full px-5 md:px-10">
+          <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 border-b border-cream/20 py-7">
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+              <img src="/raba-logo.svg" alt="" className="block h-9 w-9" />
+              <button onClick={() => go("/")} className="text-[18px] font-extrabold tracking-tight text-pine-soft" aria-label="Raba home">
+                RABA
+              </button>
+              <span className="text-sm text-cream/70">
+                Built by <span className="font-semibold text-pine-soft">Superfly</span>.
+              </span>
+            </div>
+            <nav className="flex flex-wrap gap-2" aria-label="Footer">
+              {links.map((l) =>
+                l.href ? (
+                  <a
+                    key={l.label}
+                    href={l.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="press border border-pine bg-pine px-3.5 py-2 text-sm font-bold text-cream hover:bg-pine-deep"
+                  >
                     {l.label}
                   </a>
                 ) : (
-                  <button onClick={() => go(l.path ?? "/")} className="footer-link">
+                  <button
+                    key={l.label}
+                    onClick={() => go(l.path ?? "/")}
+                    className="press border border-pine bg-pine px-3.5 py-2 text-sm font-bold text-cream hover:bg-pine-deep"
+                  >
                     {l.label}
                   </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div>
-          <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/60">Plainly</p>
-          <ul className="mt-4 space-y-2.5 leading-relaxed text-cream/80">
-            <li>Scheduled payday on Fiber testnet.</li>
-            <li>{ASSET_NOTE}</li>
-            <li>Testnet money, not real money.</li>
-          </ul>
+                ),
+              )}
+            </nav>
+          </div>
+          <p className="mx-auto max-w-2xl pt-5 text-center text-sm leading-relaxed text-cream/75">
+            {ASSET_NOTE} Testnet money, not real money.
+          </p>
+          <div className="footer-giant" aria-hidden="true">
+            RABA
+          </div>
         </div>
-      </div>
-      <div className="border-t border-cream/15">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-4 text-[13px] text-cream/65 sm:px-6">
-          <span className="font-semibold text-cream/85">Raba</span>
-          <span>Payday that runs itself.</span>
-          <span className="sm:ml-auto">Fiber testnet · {ASSET} · testnet money, not real money</span>
-        </div>
-      </div>
+        <p className="w-full px-5 pb-5 pt-4 text-center font-mono text-xs leading-relaxed text-cream/60 md:px-10">
+          Scheduled payday · Powered by <span className="font-semibold text-pine-soft">Fiber Network</span> ·{" "}
+          <span className="font-semibold text-pine-soft">CKB testnet</span> ·{" "}
+          <span className="font-semibold text-pine-soft">{ASSET}</span>
+        </p>
     </footer>
   );
 }

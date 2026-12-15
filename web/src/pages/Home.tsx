@@ -17,11 +17,20 @@ export default function Home() {
   const load = React.useCallback(async () => {
     const { groups } = await api.listGroups();
     if (groups.length === 0) return;
-    const first = groups[0];
+    // Feature the healthiest open group: most runway first, newest
+    // wins a tie. An old empty demo group must never sit on the home
+    // card while a fresh funded one exists behind it.
+    const ranked = [...groups].sort((a, b) => {
+      const openRank = Number(b.status === "open") - Number(a.status === "open");
+      if (openRank !== 0) return openRank;
+      if (b.runwayPaydays !== a.runwayPaydays) return b.runwayPaydays - a.runwayPaydays;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+    const first = ranked[0];
     const detail = await api.getGroup(first.id);
     setGroup(detail.group);
     setPayslips(detail.payslips);
-    setOthers(groups.slice(1));
+    setOthers(ranked.slice(1));
   }, []);
 
   React.useEffect(() => {
@@ -59,16 +68,16 @@ export default function Home() {
 
   return (
     <main>
-      <section className="ledger-bg">
-        <div className="mx-auto grid max-w-7xl gap-10 px-4 pb-14 pt-6 sm:px-6 lg:grid-cols-[1fr_1.15fr] lg:gap-14 lg:pt-16">
-          <div className="order-2 flex flex-col justify-center lg:order-1">
+      <section>
+        <div className="mx-auto grid max-w-[1240px] gap-5 px-4 pb-10 pt-4 lg:grid-cols-[1fr_1.15fr] lg:gap-6">
+          <div className="box order-2 flex flex-col justify-center p-6 sm:p-8 lg:order-1">
             <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">
               Scheduled payday · Fiber testnet · {ASSET}
             </p>
-            <h1 className="mt-4 font-display text-[52px] font-black leading-[0.98] tracking-tight text-pine-ink sm:text-[76px]">
+            <h1 className="mt-4 font-display text-[46px] font-black uppercase uppercase leading-[0.98] tracking-tight text-pine-ink sm:text-[64px]">
               Payday that
               <br />
-              <span className="italic text-pine">runs itself.</span>
+              <span className="text-pine">runs itself.</span>
             </h1>
             <p className="mt-5 max-w-md text-lg leading-relaxed text-pine-ink/75">
               Put your group and their amounts in once. Fund it. When payday lands, anyone can press
@@ -77,28 +86,28 @@ export default function Home() {
             <div className="mt-7 flex flex-wrap gap-3">
               <button
                 onClick={() => go("/create")}
-                className="press rounded-full bg-pine px-6 py-3 text-[15px] font-bold text-cream shadow-[0_3px_0_#00291b] hover:bg-pine-deep"
+                className="press rounded-none bg-pine px-6 py-3 text-[15px] font-bold text-cream shadow-[4px_4px_0_#02120b] hover:bg-pine-deep"
               >
                 Create your group
               </button>
               <GhostButton onClick={() => go("/docs")}>How it works</GhostButton>
             </div>
-            <dl className="mt-10 grid max-w-md grid-cols-3 gap-4 border-t border-pine/20 pt-5">
+            <dl className="mt-10 grid grid-cols-3 gap-px border-2 border-pine-ink bg-pine-ink">
               {[
                 ["1 to 100", "people per group"],
                 ["60 sec", "shortest period"],
                 ["Once", "never paid twice"],
               ].map(([v, k]) => (
-                <div key={k}>
+                <div key={k} className="bg-cream px-3 py-3">
                   <dt className="sr-only">{k}</dt>
-                  <dd className="font-display text-2xl font-black text-pine">{v}</dd>
+                  <dd className="font-display text-2xl font-black uppercase text-pine">{v}</dd>
                   <dd className="text-[13px] text-pine-ink/65">{k}</dd>
                 </div>
               ))}
             </dl>
           </div>
 
-          <div className="dark-ledger card-lift relative order-1 overflow-hidden rounded-[28px] bg-pine p-6 text-cream shadow-[0_24px_60px_-24px_rgba(0,41,27,0.55)] sm:p-8 lg:order-2">
+          <div className="card-lift relative order-1 overflow-hidden border-2 border-pine-ink bg-pine p-5 text-cream shadow-[8px_8px_0_#02120b] sm:p-7 lg:order-2">
             {!group ? (
               <p className="py-20 text-center font-mono text-sm text-cream/70">Loading the live group...</p>
             ) : (
@@ -106,10 +115,10 @@ export default function Home() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
-                      <span className="live-dot inline-block h-2 w-2 rounded-full bg-cream" />
+                      <span className="live-dot inline-block h-2 w-2 rounded-none bg-cream" />
                       Live group · {periodLabel(group.periodSeconds)}
                     </p>
-                    <h2 className="mt-2 font-display text-4xl font-black leading-none sm:text-5xl">{group.name}</h2>
+                    <h2 className="mt-2 font-display text-4xl font-black uppercase leading-none sm:text-5xl">{group.name}</h2>
                   </div>
                   <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
                 </div>
@@ -123,7 +132,7 @@ export default function Home() {
                   </div>
                   <div className="text-left sm:text-right">
                     <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Balance covers</p>
-                    <p className="font-display text-4xl font-black leading-none">
+                    <p className="font-display text-4xl font-black uppercase leading-none">
                       {group.runwayPaydays} <span className="text-xl font-bold">paydays</span>
                     </p>
                     <p className="mt-1 font-mono text-sm text-cream/75">
@@ -140,7 +149,7 @@ export default function Home() {
                         {shortAddress(p.address)}
                       </span>
                       {p.heldCents > 0 && (
-                        <span className="whitespace-nowrap rounded-full border border-cream/50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                        <span className="whitespace-nowrap rounded-none border border-cream/50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                           <span className="hidden sm:inline">{rusd(p.heldCents)} </span>held
                         </span>
                       )}
@@ -155,7 +164,7 @@ export default function Home() {
                   <button
                     onClick={run}
                     disabled={running}
-                    className="press shrink-0 whitespace-nowrap rounded-full bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[0_3px_0_rgba(0,41,27,0.6)] hover:bg-cream-3 disabled:opacity-60"
+                    className="press shrink-0 whitespace-nowrap rounded-none bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-60"
                   >
                     {running ? "Running payday..." : "Run payday"}
                   </button>
@@ -182,9 +191,9 @@ export default function Home() {
       </section>
 
       {lastSlips.length > 0 && (
-        <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 className="font-display text-3xl font-black tracking-tight text-pine-ink sm:text-4xl">
+        <section className="mx-auto max-w-[1240px] px-4 pb-10">
+          <div className="box flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <h2 className="text-[15px] font-extrabold uppercase tracking-[0.04em] text-pine-ink">
               Last payday, payslip by payslip
             </h2>
             <button
@@ -194,7 +203,7 @@ export default function Home() {
               Check every cent on the proof page
             </button>
           </div>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {lastSlips.map((s, i) => (
               <PayslipCard key={s.id} slip={s} animate={justRan} index={i} />
             ))}
@@ -202,28 +211,29 @@ export default function Home() {
         </section>
       )}
 
-      <section className="border-y border-pine/15 bg-pine-mist/60">
-        <div className="stagger mx-auto grid max-w-7xl gap-8 px-4 py-14 sm:px-6 md:grid-cols-3">
+      <section className="mx-auto max-w-[1240px] px-4 pb-10">
+        <div className="stagger grid gap-5 md:grid-cols-3">
           {[
             ["1. Set the group", "Names, wallet addresses or node identities, amounts, and how often payday lands. Two minutes or two weeks, your call."],
             ["2. Fund it once", "Money owed for the next payday is set aside. Held shares stay safe. Only the free balance can come back out."],
             ["3. Anyone runs payday", "When the time lands, one press pays everyone once, in order. Press again and it is refused. Payslips prove the rest."],
           ].map(([title, body]) => (
-            <article key={title}>
-              <h3 className="font-display text-2xl font-black text-pine">{title}</h3>
-              <p className="mt-2 leading-relaxed text-pine-ink/75">{body}</p>
+            <article key={title} className="box">
+              <h3 className="box-head text-pine-ink">{title}</h3>
+              <p className="p-4 text-[15px] leading-relaxed text-pine-ink/80">{body}</p>
             </article>
           ))}
         </div>
       </section>
 
       {others.length > 0 && (
-        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
-          <h2 className="font-display text-3xl font-black tracking-tight text-pine-ink">More groups</h2>
-          <ul className="mt-5 divide-y divide-pine/15 border-y border-pine/15">
+        <section className="mx-auto max-w-[1240px] px-4 pb-10">
+          <div className="box">
+            <h2 className="box-head text-pine-ink">More groups</h2>
+            <ul className="divide-y divide-pine-ink/15">
             {others.map((g) => (
               <li key={g.id}>
-                <button onClick={() => go(`/group/${g.id}`)} className="group-row flex w-full flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg px-2 py-4 text-left">
+                <button onClick={() => go(`/group/${g.id}`)} className="group-row flex w-full flex-wrap items-baseline gap-x-4 gap-y-1 rounded-none px-2 py-4 text-left">
                   <span className="font-display text-xl font-bold text-pine-ink">{g.name}</span>
                   <span className="text-sm text-pine-ink/60">
                     {g.people.filter((p) => p.active).length} people · {periodLabel(g.periodSeconds)}
@@ -234,7 +244,8 @@ export default function Home() {
                 </button>
               </li>
             ))}
-          </ul>
+            </ul>
+          </div>
         </section>
       )}
     </main>

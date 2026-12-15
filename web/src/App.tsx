@@ -44,7 +44,7 @@ export default function App() {
             <p className="mt-3 text-pine-ink/70">That page does not exist. The live group is on the home page.</p>
             <button
               onClick={() => (window.location.hash = "/")}
-              className="press mt-6 rounded-full bg-pine px-6 py-3 font-bold text-cream shadow-[0_3px_0_#00291b] hover:bg-pine-deep"
+              className="press mt-6 rounded-none bg-pine px-6 py-3 font-bold text-cream shadow-[4px_4px_0_#02120b] hover:bg-pine-deep"
             >
               Go home
             </button>

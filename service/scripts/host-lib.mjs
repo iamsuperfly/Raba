@@ -2,10 +2,13 @@
 // secrets in here: keys arrive through environment variables at run
 // time and are written by bootstrap.mjs, never stored in the repo.
 //
-// What the hosted demo pays in, stated plainly: cWBTC, the testnet
-// token proven on Fiber testnet on 14 Dec 2026. RUSD is not available
-// yet, so nothing in the hosted demo may claim a RUSD payment. The
-// type script below is public chain data, not a secret.
+// What the hosted demo pays in, stated plainly: TUSD, Test Dollar, a
+// self-issued xUDT test stablecoin the bootstrap deploys on CKB
+// testnet following organiser guidance, because the RUSD faucet is
+// down. It is not RUSD and not USDC, and nothing may claim it is.
+// Raba is RUSD ready when the faucet returns: the asset is config.
+// cWBTC stays as a fallback asset, proven on Fiber testnet on
+// 14 Dec 2026. Type scripts below are public chain data, not secrets.
 
 export const CWBTC = {
   symbol: "cWBTC",
@@ -22,14 +25,64 @@ export const CWBTC = {
   faucetUrl: "https://faucet-cwbtc.ckb.dev",
 };
 
+// Test Dollar. An xUDT whose issuer is the payer node itself: the
+// type script args are the payer lock script hash plus the zero
+// flags field, exactly as the Nervos create-token tutorial sets it
+// up, so bootstrap derives the script from the payer key at boot and
+// mints when the payer balance runs low. Same xUDT code hash and
+// cell dep as cWBTC. 8 decimals, like RUSD.
+export const TEST_DOLLAR = {
+  symbol: "TUSD",
+  name: "Test Dollar",
+  decimals: 8,
+  codeHash:
+    "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+  cellDepTxHash:
+    "0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f",
+  // Minted in one cell when the payer holds less than one channel.
+  mintBaseUnits: 100_000_000_000n, // 1000 TUSD
+  note: "This live demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed on CKB testnet following organiser guidance because the RUSD faucet is down. It is not RUSD and not USDC. Raba is RUSD ready when the faucet returns.",
+};
+
+// Pick the demo asset. TUSD by default, cWBTC only when the host
+// sets RABA_DEMO_ASSET=cWBTC. TUSD needs its derived type script
+// args, which only the bootstrap can compute from the payer key.
+export function demoAsset(env, tusdArgs) {
+  if (String(env?.RABA_DEMO_ASSET ?? "").trim() === "cWBTC") {
+    return {
+      symbol: CWBTC.symbol,
+      name: "cWBTC",
+      typeScript: CWBTC.typeScript,
+      cellDepTxHash: CWBTC.cellDepTxHash,
+      note: "Hosted demo pays cWBTC on Fiber testnet, for real, over a Fiber channel. RUSD is not available yet, so no payment here is RUSD.",
+    };
+  }
+  return {
+    symbol: TEST_DOLLAR.symbol,
+    name: TEST_DOLLAR.name,
+    typeScript: {
+      code_hash: TEST_DOLLAR.codeHash,
+      hash_type: "type",
+      args: tusdArgs,
+    },
+    cellDepTxHash: TEST_DOLLAR.cellDepTxHash,
+    note: TEST_DOLLAR.note,
+  };
+}
+
 export const CKB_RPC_URL = "https://testnet.ckbapp.dev/";
 export const CKB_FAUCET_URL = "https://faucet-api.nervos.org/claim_events";
 
 // One payday for the seeded demo group: 1.20 + 0.95 + 0.80 + 0.55 in
-// people, plus a 0.05 runner tip, is 3.55. The channel is funded with
-// 20 and the group with three paydays, 10.65, so the group balance
-// never promises more than the channel can actually pay.
+// people, plus a 0.05 runner tip, is 3.55. The period is 10 minutes
+// and the group is funded with 21 paydays, 74.55, so the home card
+// still reads 20 paydays covered while one payday is due. The channel
+// is funded with 80, more than the group can ever promise, and the
+// bootstrap tops the group back up before runway runs low, opening a
+// fresh channel first when the old one cannot cover the top-up. A
+// judge arriving late always finds a live group, never an empty one.
 export const DEMO = {
+  name: "Demo crew",
   people: [
     { name: "Ada", amountRUSD: "1.20" },
     { name: "Bola", amountRUSD: "0.95" },
@@ -37,12 +90,23 @@ export const DEMO = {
     { name: "Dara", amountRUSD: "0.55" },
   ],
   runnerTipRUSD: "0.05",
-  periodSeconds: 120,
-  fundRUSD: "10.65",
-  channelFundingBaseUnits: 2_000_000_000n, // 20 cWBTC
-  // A ready channel must still cover at least one full payday before
-  // the demo group is seeded against it.
-  minChannelLocalBaseUnits: 355_000_000n, // 3.55 cWBTC
+  periodSeconds: 600,
+  perPaydayBaseUnits: 355_000_000n, // 3.55 token units, people plus tip
+  fundPaydays: 21,
+  fundRUSD: "74.55",
+  fundBaseUnits: 7_455_000_000n, // 74.55 token units
+  channelFundingBaseUnits: 8_000_000_000n, // 80 token units
+  // Runway the bootstrap keeps on the demo group, in paydays beyond
+  // money already owed. It tops up when runway drops below the floor.
+  targetRunwayPaydays: 20,
+  topUpBelowRunwayPaydays: 5,
+  // More unpaid started periods than this with no runway left means
+  // the group sat empty while periods piled up. Close it and seed a
+  // fresh group instead of funding a backlog nobody will run.
+  staleUnpaidPeriods: 3,
+  // A ready channel must still cover at least one full payday to
+  // count as a demo channel at all.
+  minChannelLocalBaseUnits: 355_000_000n, // 3.55 token units
 };
 
 // Validate and normalize a CKB private key from the environment.
@@ -155,10 +219,16 @@ export function ckbTestnetAddress(lockScript) {
 //   between the two nodes in this same container.
 // - CKB RPC points at the public testnet endpoint directly. Render
 //   has direct internet, so no local forwarder is needed here.
-// - cWBTC is added to the UDT whitelist beside RUSD, with its cell
-//   dep, exactly as proven locally. auto_accept_amount covers the
-//   20 cWBTC demo channel so the receiver node accepts it on its own.
-export function renderNodeConfig({ name, rpcPort, p2pPort, ckbRpcUrl }) {
+// - The demo asset (TUSD by default, cWBTC as fallback) is added to
+//   the UDT whitelist beside RUSD, with its cell dep.
+//   auto_accept_amount covers the 80 unit demo channel so the
+//   receiver node accepts it on its own.
+export function renderNodeConfig({ name, rpcPort, p2pPort, ckbRpcUrl, asset }) {
+  const demoAssetEntry = asset ?? {
+    name: CWBTC.symbol,
+    typeScript: CWBTC.typeScript,
+    cellDepTxHash: CWBTC.cellDepTxHash,
+  };
   return `# Raba hosted demo node config, rendered at boot by bootstrap.mjs.
 # Based on the fnn v0.10.1 release testnet config. Testnet only.
 fiber:
@@ -219,18 +289,18 @@ ckb:
             hash_type: type
             args: 0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f
       auto_accept_amount: 1000000000
-    - name: cWBTC
+    - name: ${demoAssetEntry.name}
       script:
-        code_hash: "${CWBTC.typeScript.code_hash}"
+        code_hash: "${demoAssetEntry.typeScript.code_hash}"
         hash_type: type
-        args: "^${CWBTC.typeScript.args}$"
+        args: "^${demoAssetEntry.typeScript.args}$"
       cell_deps:
         - cell_dep:
             out_point:
-              tx_hash: "${CWBTC.cellDepTxHash}"
+              tx_hash: "${demoAssetEntry.cellDepTxHash}"
               index: "0x0"
             dep_type: code
-      auto_accept_amount: 2000000000
+      auto_accept_amount: 8000000000
 
 services:
   - fiber
@@ -259,16 +329,16 @@ function sameTypeScript(a, b) {
   );
 }
 
-// The demo channel is a cWBTC channel from payer to the receiver
+// The demo channel is a demo token channel from payer to the receiver
 // (demo crew) node. Returns the ready one with enough local balance,
 // a pending one still opening, or null when none exists yet. A ready
 // channel drained below one payday does not count as ready, the
 // bootstrap opens a fresh one beside it.
-export function findDemoChannel(channels, receiverPubkey) {
+export function findDemoChannel(channels, receiverPubkey, typeScript = CWBTC.typeScript) {
   const mine = (Array.isArray(channels) ? channels : []).filter(
     (channel) =>
       channel.pubkey === receiverPubkey &&
-      sameTypeScript(channel.funding_udt_type_script, CWBTC.typeScript),
+      sameTypeScript(channel.funding_udt_type_script, typeScript),
   );
   const ready = mine.find(
     (channel) =>
@@ -282,6 +352,95 @@ export function findDemoChannel(channels, receiverPubkey) {
   });
   if (pending) return { kind: "pending", channel: pending };
   return { kind: "none", channel: null };
+}
+
+// Total spendable demo token on the payer side across every ready demo
+// channel to the receiver. Keysend pays over whichever channel holds
+// enough for one person, and one person is at most 1.20, so the
+// total is the honest cover figure for what the group promises.
+export function demoChannelLocalTotal(channels, receiverPubkey, typeScript = CWBTC.typeScript) {
+  return (Array.isArray(channels) ? channels : [])
+    .filter(
+      (channel) =>
+        channel.pubkey === receiverPubkey &&
+        sameTypeScript(channel.funding_udt_type_script, typeScript) &&
+        channel.state?.state_name === "ChannelReady",
+    )
+    .reduce((sum, channel) => sum + hexToBigInt(channel.local_balance), 0n);
+}
+
+// Decimal string for an 8-decimal base unit amount, for API calls
+// that take amountRUSD. Trailing zeros trimmed, at least two places.
+export function formatBaseUnits(baseUnits) {
+  const whole = baseUnits / 100_000_000n;
+  const fraction = String(baseUnits % 100_000_000n)
+    .padStart(8, "0")
+    .replace(/0+$/, "")
+    .padEnd(2, "0");
+  return `${whole}.${fraction}`;
+}
+
+function bigIntField(value) {
+  try {
+    return BigInt(value ?? 0);
+  } catch {
+    return 0n;
+  }
+}
+
+// Decide what the bootstrap must do so the demo group always has
+// runway. Input is the service group list (groupJson shape). Only
+// the demo group counts: the seeded name under the payer employer.
+// A group a visitor created is never touched. Returns the action
+// plus the channel local balance that must exist before acting, so
+// the group never promises more than the channel can pay:
+// - seed: no demo group, or the latest one is closed.
+// - reseed: runway is zero and unpaid periods piled up past the
+//   stale line. Close the empty group, seed a fresh one.
+// - topup: runway below the floor. Fund back to the target runway.
+// - none: runway is healthy. Channel must still cover the balance.
+export function planDemoRunway(groups, employerAddress) {
+  const demoGroups = (Array.isArray(groups) ? groups : [])
+    .filter(
+      (group) => group.name === DEMO.name && group.employer === employerAddress,
+    )
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  const latest = demoGroups[0];
+  if (!latest || latest.closed) {
+    return {
+      action: "seed",
+      groupId: null,
+      topUpBaseUnits: 0n,
+      requiredChannelLocalBaseUnits: DEMO.fundBaseUnits,
+    };
+  }
+  const runway = bigIntField(latest.runwayPeriods);
+  const unpaid = Number(latest.unpaidStartedPeriods ?? 0);
+  const balance = bigIntField(latest.balanceBaseUnits);
+  if (runway === 0n && unpaid > DEMO.staleUnpaidPeriods) {
+    return {
+      action: "reseed",
+      groupId: latest.id,
+      topUpBaseUnits: 0n,
+      requiredChannelLocalBaseUnits: DEMO.fundBaseUnits,
+    };
+  }
+  if (runway < BigInt(DEMO.topUpBelowRunwayPaydays)) {
+    const topUpBaseUnits =
+      (BigInt(DEMO.targetRunwayPaydays) - runway) * DEMO.perPaydayBaseUnits;
+    return {
+      action: "topup",
+      groupId: latest.id,
+      topUpBaseUnits,
+      requiredChannelLocalBaseUnits: balance + topUpBaseUnits,
+    };
+  }
+  return {
+    action: "none",
+    groupId: latest.id,
+    topUpBaseUnits: 0n,
+    requiredChannelLocalBaseUnits: balance,
+  };
 }
 
 // Sum a UDT balance from CKB get_cells objects. The amount is a
@@ -301,17 +460,18 @@ export function udtBalanceFromCells(objects) {
 }
 
 // --- demo group seed ---------------------------------------------------
-// Seeded through the service API only, and only when no group exists,
-// so a warm restart never reseeds over real demo history. Every
+// Seeded through the service API only, when planDemoRunway says seed
+// or reseed, so a warm restart never reseeds over real demo history
+// and a healthy group is topped up instead of replaced. Every
 // person pays to the receiver (demo crew) node pubkey, so keysend
 // pays for real over the demo channel. No CKB address is set per
 // person: a CKB address belongs to one person in a group, while one
 // node may receive for several named people. Amount fields keep the API
 // names (amountRUSD) because that is the API shape, while /info and
-// the note say plainly the hosted demo pays cWBTC, not RUSD.
+// the note say plainly what the hosted demo really pays.
 export function demoGroupPayload({ employerAddress, receiverPubkey, now }) {
   return {
-    name: "Demo crew",
+    name: DEMO.name,
     employer: employerAddress,
     periodSeconds: DEMO.periodSeconds,
     firstPaydayAt: now + 60_000,

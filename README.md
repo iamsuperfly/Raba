@@ -52,9 +52,11 @@ The Raba node address on CKB testnet is
 ## What is not proven yet, stated plainly
 
 - RUSD payments. RUSD is the dollar asset for payday amounts, and the service
-  takes its type script from configuration, but no testnet RUSD was available
-  during this build, so no RUSD channel or payment is claimed. Token rails
-  are proven with cWBTC, a testnet token with the same 8 decimals.
+  takes its type script from configuration, but the RUSD faucet is down, so
+  no RUSD channel or payment is claimed. Following organiser guidance, the
+  hosted demo pays TUSD, Test Dollar, a self-issued xUDT test stablecoin
+  with the same 8 decimals, deployed on CKB testnet. It is not RUSD and not
+  USDC. Raba is RUSD ready when the faucet returns: the asset is config.
 - Mainnet. Everything here is testnet, with testnet funds that have no real
   value.
 - Paying a person who only has a wallet address and no Fiber node. Keysend
@@ -127,12 +129,15 @@ blueprint is `render.yaml`, the image is the root `Dockerfile`, and
 `service/scripts/bootstrap.mjs` starts and supervises the three
 processes.
 
-The hosted demo pays cWBTC on Fiber testnet, for real, over a real
-channel between the two nodes. RUSD is not available yet, so no
-payment in the hosted demo is RUSD and nothing claims it is. The
-service says so plainly at `GET /info`, with the asset symbol and a
-note from `RABA_ASSET_SYMBOL` and `RABA_ASSET_NOTE`, and `GET
-/health` reports the same symbol plus the bootstrap state.
+The hosted demo pays TUSD, Test Dollar, on Fiber testnet, for real,
+over a real channel between the two nodes. TUSD is a self-issued
+xUDT test stablecoin deployed on CKB testnet following organiser
+guidance because the RUSD faucet is down. It is not RUSD and not
+USDC, and nothing claims it is. Raba is RUSD ready when the faucet
+returns. The service says so plainly at `GET /info`, with the asset
+symbol and note, and `GET /health` reports the same symbol plus the
+bootstrap state. `RABA_DEMO_ASSET=cWBTC` falls back to the cWBTC
+faucet token.
 
 On every cold boot the bootstrap, in the background while health
 already answers:
@@ -145,16 +150,26 @@ already answers:
 2. Starts both fnn v0.10.1 nodes (binary downloaded in the image
    build from the official release, checked by sha256) with RPC and
    P2P on 127.0.0.1 only, CKB RPC at the public testnet endpoint,
-   and cWBTC added to the UDT whitelist beside RUSD.
-3. Checks balances and claims from the testnet faucets only if low:
-   10,000 CKB per node and 100 cWBTC for the payer.
-4. Connects the two nodes and opens a 20 cWBTC channel from payer to
-   receiver if none is ready, then waits for ChannelReady.
-5. Seeds the demo crew group through the service API only if no group
-   exists: four people at 1.20, 0.95, 0.80 and 0.55, a 0.05 runner
-   tip, a 120 second period, funded for three paydays (10.65), which
-   the 20 cWBTC channel can always pay. Every person pays to the demo
-   crew node, so keysend settles for real.
+   and TUSD added to the UDT whitelist beside RUSD. The TUSD type
+   script args derive from the payer lock script hash, so the token
+   is the same on every cold boot with the same payer key.
+3. Checks balances and claims CKB from the testnet faucet only if
+   low, 10,000 CKB per node. If the payer holds less than one
+   channel of TUSD, it mints 1000 TUSD to itself, following the
+   Nervos create-token xUDT setup.
+4. Connects the two nodes and opens an 80 TUSD channel from payer to
+   receiver when the demo group needs more cover than the channel
+   holds, then waits for ChannelReady.
+5. Keeps the demo crew group funded through the service API: four
+   people at 1.20, 0.95, 0.80 and 0.55, a 0.05 runner tip, a
+   10 minute period, funded for 21 paydays (74.55), which the
+   80 TUSD channel can always pay. Every person pays to the demo
+   crew node, so keysend settles for real. The bootstrap rechecks
+   every few minutes: it tops the group back up to 20 paydays of
+   runway before it runs low, opening a fresh channel first when the
+   old one cannot cover the top-up, and it closes and reseeds an
+   empty group that sat while periods piled up. A late visitor
+   always finds a live group with payday due soon.
 
 Free hosting spins down when idle and its filesystem is ephemeral,
 so a cold wake takes a few minutes to fund, open the channel and
@@ -165,8 +180,8 @@ fine for testnet, and it is the main limit of the free tier setup.
 
 To deploy: create the service from `render.yaml` on Render, set the
 three secret environment variables named above on Render, and deploy.
-Everything else, including the public cWBTC type script, is already
-in the blueprint. Auto deploy is off, so a push never restarts the
+Everything else is already in the blueprint. The TUSD type script
+is derived at boot, so it never needs to be configured by hand. Auto deploy is off, so a push never restarts the
 demo by surprise.
 
 ## Rules in plain words

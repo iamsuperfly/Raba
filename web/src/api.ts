@@ -1108,7 +1108,7 @@ function seedDemo(): DemoGroup[] {
     runnerAddress: runner,
   }));
   const ledger: LedgerEntry[] = [
-    { id: "led-fund", at: new Date(now - 10 * 60_000).toISOString(), kind: "fund", amountCents: 1500, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer funded the group" },
+    { id: "led-fund", at: new Date(now - 10 * 60_000).toISOString(), kind: "fund", amountCents: 7455, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer funded the group" },
     ...payslips.map((s, i) => ({
       id: `led-pay-${i}`,
       at: lastAt,
@@ -1129,11 +1129,11 @@ function seedDemo(): DemoGroup[] {
     employerAddress: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqemployer",
     pendingEmployerAddress: null,
     status: "open",
-    periodSeconds: 120,
+    periodSeconds: 600,
     nextPaydayAt: new Date(now + 75_000).toISOString(),
     lastPaydayAt: lastAt,
     runnerTipCents: 5,
-    balanceCents: 1200,
+    balanceCents: 7455,
     owedCents: 0,
     heldCents: 0,
     freeCents: 0,
@@ -1145,7 +1145,7 @@ function seedDemo(): DemoGroup[] {
     people,
     payslips,
     ledger,
-    fundedCents: 1500,
+    fundedCents: 7455,
     withdrawnCents: 0,
     paidCents: 295,
     tipPaidCents: 5,

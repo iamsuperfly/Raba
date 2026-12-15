@@ -22,9 +22,9 @@
 // RABA_ASSET_TYPE_SCRIPT_JSON as one JSON object, or
 // RABA_ASSET_CODE_HASH plus RABA_ASSET_HASH_TYPE plus
 // RABA_ASSET_ARGS. The older RUSD_ names still work as a fallback,
-// because amounts were built for RUSD first. The hosted demo points
-// these at cWBTC, the token proven on testnet, and says so through
-// RABA_ASSET_SYMBOL. See README.md.
+// because amounts were built for RUSD first. The hosted demo
+// bootstrap points these at TUSD, Test Dollar, its self-issued test
+// stablecoin, and says so through RABA_ASSET_SYMBOL. See README.md.
 import type { PayRequest, PayResult, PaymentRail } from "./rail.ts";
 
 export interface TypeScript {

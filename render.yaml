@@ -2,8 +2,8 @@
 # One Docker web service: the container runs the Raba service (the
 # only public port), a payer Fiber node and a receiver Fiber node on
 # localhost, and serves the built web app beside the API.
-# The demo pays cWBTC on Fiber testnet, for real. RUSD is not
-# available yet, so nothing here claims a RUSD payment.
+# The demo pays TUSD, Test Dollar, a self-issued xUDT test
+# stablecoin, because the RUSD faucet is down. Not RUSD, not USDC.
 # Secrets are names only in this file. Their values are set on Render
 # by hand and never enter the repo or the image.
 services:
@@ -23,16 +23,9 @@ services:
         sync: false
       - key: FIBER_SECRET_KEY_PASSWORD
         sync: false
-      # Public asset facts. cWBTC on CKB testnet, 8 decimals, the
-      # token proven on Fiber testnet. Type script is public chain
-      # data, not a secret.
-      - key: RABA_ASSET_SYMBOL
-        value: cWBTC
-      - key: RABA_ASSET_NOTE
-        value: "Hosted demo pays cWBTC on Fiber testnet, for real, over a Fiber channel. RUSD is not available yet, so no payment here is RUSD."
-      - key: RABA_ASSET_CODE_HASH
-        value: "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb"
-      - key: RABA_ASSET_HASH_TYPE
-        value: type
-      - key: RABA_ASSET_ARGS
-        value: "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000"
+      # Demo asset. TUSD, Test Dollar, self-issued xUDT test
+      # stablecoin: bootstrap derives its type script from the payer
+      # key and mints as needed, so no type script lives here.
+      # Set to cWBTC only to fall back to the cWBTC faucet token.
+      - key: RABA_DEMO_ASSET
+        value: TUSD

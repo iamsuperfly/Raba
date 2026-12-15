@@ -1,13 +1,15 @@
 import React from "react";
 
 // Which asset amounts are paid in, set at build time so the hosted demo
-// never claims a payment was RUSD when it paid the cWBTC test token.
+// never claims a payment was RUSD when it paid the test token.
 export const ASSET: string =
   (import.meta.env.VITE_RABA_ASSET_SYMBOL as string | undefined)?.trim() || "RUSD";
 export const ASSET_NOTE: string =
   ASSET === "RUSD"
     ? "Amounts are in RUSD."
-    : `This live demo pays in ${ASSET} on Fiber testnet, for real. RUSD is not available yet, so no payment here is RUSD.`;
+    : ASSET === "TUSD"
+      ? "This live demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed on CKB testnet following organiser guidance because the RUSD faucet is down. It is not RUSD and not USDC. Raba is RUSD ready when the faucet returns."
+      : `This live demo pays in ${ASSET} on Fiber testnet, for real. RUSD is not available yet, so no payment here is RUSD.`;
 
 export const rusd = (cents: number): string =>
   (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

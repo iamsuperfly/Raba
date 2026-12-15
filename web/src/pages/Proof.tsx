@@ -64,7 +64,7 @@ export default function ProofPage({ id }: { id: string }) {
 
   if (!group || !proof)
     return (
-      <main className="mx-auto max-w-7xl px-4 py-20 text-center sm:px-6">
+      <main className="mx-auto max-w-[1240px] px-4 py-20 text-center">
         <p className="font-mono text-sm text-pine-ink/60">Running the checks...</p>
         {error && <div className="mx-auto mt-4 max-w-md"><Notice kind="plain">{error}</Notice></div>}
       </main>
@@ -81,11 +81,11 @@ export default function ProofPage({ id }: { id: string }) {
 
   return (
     <main className="ledger-bg">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16">
+      <div className="mx-auto max-w-[1240px] px-4 py-12 lg:py-8">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="max-w-3xl">
             <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Proof</p>
-            <h1 className="mt-3 font-display text-5xl font-black tracking-tight text-pine-ink">
+            <h1 className="mt-3 font-display text-5xl font-black uppercase tracking-tight text-pine-ink">
               Do not trust it. <span className="italic text-pine">Check it.</span>
             </h1>
             <p className="mt-4 text-lg leading-relaxed text-pine-ink/75">
@@ -123,12 +123,12 @@ export default function ProofPage({ id }: { id: string }) {
           {proof.checks.map((c) => (
             <article
               key={c.id}
-              className={`card-lift rounded-3xl border p-6 ${
-                c.passed ? "border-pine/25 bg-cream-3" : "border-pine bg-pine-mist"
+              className={`card-lift rounded-none border p-6 ${
+                c.passed ? "border-pine-ink bg-cream-3" : "border-pine bg-pine-mist"
               }`}
             >
               <div className="flex items-start justify-between gap-3">
-                <h2 className="font-display text-2xl font-black leading-tight text-pine-ink">{c.label}</h2>
+                <h2 className="font-display text-2xl font-black uppercase leading-tight text-pine-ink">{c.label}</h2>
                 <Stamp>{c.passed ? "Pass" : "Fail"}</Stamp>
               </div>
               <p className="mt-2 leading-relaxed text-pine-ink/75">{c.detail}</p>
@@ -136,14 +136,14 @@ export default function ProofPage({ id }: { id: string }) {
           ))}
         </section>
 
-        <section className="dark-ledger mt-10 rounded-[28px] bg-pine p-6 text-cream sm:p-8" aria-label="Every cent accounted">
-          <h2 className="font-display text-3xl font-black">Every cent, accounted for</h2>
+        <section className="dark-ledger mt-10 rounded-none bg-pine p-6 text-cream sm:p-8" aria-label="Every cent accounted">
+          <h2 className="font-display text-3xl font-black uppercase">Every cent, accounted for</h2>
           <p className="mt-2 max-w-2xl text-cream/80">
             Funded money (after withdrawals of {rusd(t.withdrawnCents)} {ASSET}) must equal paid plus
             held plus runner tips plus free balance plus money owed for the next payday.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-4 font-mono">
-            <span className="rounded-2xl bg-cream px-4 py-3 text-pine">
+            <span className="rounded-none bg-cream px-4 py-3 text-pine">
               <span className="block text-[11px] font-bold uppercase tracking-wider">Funded</span>
               <span className="text-xl font-black">{rusd(t.fundedCents)}</span>
             </span>
@@ -151,7 +151,7 @@ export default function ProofPage({ id }: { id: string }) {
             {equation.map(([label, cents], i) => (
               <React.Fragment key={label}>
                 {i > 0 && <span className="text-xl font-black text-cream/70">+</span>}
-                <span className="rounded-2xl border border-cream/35 px-4 py-3">
+                <span className="rounded-none border border-cream/35 px-4 py-3">
                   <span className="block text-[11px] font-bold uppercase tracking-wider text-cream/70">{label}</span>
                   <span className="text-xl font-black">{rusd(cents)}</span>
                 </span>
@@ -162,7 +162,7 @@ export default function ProofPage({ id }: { id: string }) {
         </section>
 
         <section className="mt-12" aria-labelledby="runners-h">
-          <h2 id="runners-h" className="font-display text-3xl font-black tracking-tight text-pine-ink">
+          <h2 id="runners-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink">
             Who ran payday
           </h2>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
@@ -172,12 +172,12 @@ export default function ProofPage({ id }: { id: string }) {
           {proof.runners.length === 0 ? (
             <p className="mt-4 text-[15px] text-pine-ink/70">No payday has run yet, so there are no runners to list.</p>
           ) : (
-            <ul className="stagger mt-5 divide-y divide-pine/15 border-y border-pine/15">
+            <ul className="stagger mt-5 divide-y divide-pine/15 border-y border-pine-ink">
               {proof.runners.map((r) => (
                 <li key={r.address} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3.5">
                   <span
-                    className={`rounded-full px-3 py-1 text-[11px] font-black uppercase tracking-wider ${
-                      r.kind === "ours" ? "bg-pine text-cream" : "border border-pine/40 text-pine"
+                    className={`rounded-none px-3 py-1 text-[11px] font-black uppercase tracking-wider ${
+                      r.kind === "ours" ? "bg-pine text-cream" : "border border-pine-ink text-pine"
                     }`}
                   >
                     {r.kind === "ours" ? "Ours" : "Outside"}
@@ -194,15 +194,15 @@ export default function ProofPage({ id }: { id: string }) {
 
         <section className="mt-12" aria-labelledby="ledger-h">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 id="ledger-h" className="font-display text-3xl font-black tracking-tight text-pine-ink">
+            <h2 id="ledger-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink">
               Every movement
             </h2>
             <GhostButton onClick={downloadCsv}>Download CSV</GhostButton>
           </div>
-          <div className="mt-5 overflow-x-auto rounded-3xl border border-pine/20 bg-cream-3">
+          <div className="mt-5 overflow-x-auto rounded-none border border-pine-ink bg-cream-3">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
-                <tr className="border-b border-pine/20 text-[11px] uppercase tracking-wider text-pine/70">
+                <tr className="border-b border-pine-ink text-[11px] uppercase tracking-wider text-pine/70">
                   <th className="px-4 py-3 font-bold">When</th>
                   <th className="px-4 py-3 font-bold">What</th>
                   <th className="px-4 py-3 font-bold">Person</th>

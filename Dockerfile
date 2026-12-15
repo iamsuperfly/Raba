@@ -2,11 +2,13 @@
 # Inside it, service/scripts/bootstrap.mjs runs the Raba service
 # (public, on PORT), a payer fnn node and a receiver fnn node (both
 # localhost only), funds them from the testnet faucets if needed,
-# opens the cWBTC channel, and seeds the demo group. The service
+# opens the TUSD channel, and keeps the demo group funded. The service
 # serves the built web app beside the API, so the demo is one origin.
 #
-# Honesty: the hosted demo pays cWBTC on Fiber testnet, for real.
-# RUSD is not available yet, so nothing here claims a RUSD payment.
+# Honesty: the hosted demo pays TUSD, Test Dollar, a self-issued
+# xUDT test stablecoin deployed following organiser guidance because
+# the RUSD faucet is down. It is not RUSD and not USDC. Raba is RUSD
+# ready when the faucet returns.
 # No key or secret is baked into this image. Keys arrive through
 # environment variables at run time only.
 
@@ -22,7 +24,7 @@ COPY web/ ./
 # Empty API base means same origin: the service serves this app and
 # the API together, so the app calls /groups on its own host.
 ENV VITE_RABA_API_URL=""
-ENV VITE_RABA_ASSET_SYMBOL="cWBTC"
+ENV VITE_RABA_ASSET_SYMBOL="TUSD"
 RUN npm run build
 
 # --- fnn binary --------------------------------------------------------
@@ -48,13 +50,13 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production \
-    RABA_ASSET_SYMBOL=cWBTC \
-    RABA_ASSET_NOTE="Hosted demo pays cWBTC on Fiber testnet, for real, over a Fiber channel. RUSD is not available yet, so no payment here is RUSD." \
+    RABA_DEMO_ASSET=TUSD \
     NO_PROXY=127.0.0.1,localhost
 COPY --from=fnn-build /opt/fnn/fnn /usr/local/bin/fnn
-# Service has zero runtime dependencies (Node 24 standard library
-# only), so there is no npm install in the runtime image.
-COPY service/package.json service/package.json
+# Bootstrap uses the CCC SDK to derive and mint the Test Dollar
+# xUDT. Production dependencies only.
+COPY service/package.json service/package-lock.json service/
+RUN cd service && npm ci --omit=dev --no-audit --no-fund
 COPY service/src service/src
 COPY service/scripts service/scripts
 COPY --from=web-build /build/web/dist web/dist

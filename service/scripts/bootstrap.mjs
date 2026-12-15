@@ -2,15 +2,20 @@
 // processes: the Raba service (public, on PORT), a payer fnn node and
 // a receiver (demo crew) fnn node (both localhost only). This script
 // starts all three, then in the background funds the nodes from the
-// testnet faucets if needed, connects them, opens the cWBTC channel
-// if none is ready, and seeds the demo group through the service API
-// if no group exists. The service answers /health from the first
-// second, and /health plus /info report the bootstrap state plainly
+// testnet faucets if needed, connects them, opens the demo token channel
+// if the demo group needs more cover than the channel holds, and
+// keeps the demo group funded through the service API: seed when
+// none exists, top up before runway runs low, close and reseed when
+// an empty group sat while periods piled up. The service answers
+// /health from the first second, and /health plus /info report the
+// bootstrap state plainly
 // while that background work runs.
 //
 // Honesty rules for the hosted demo:
-// - It pays cWBTC on Fiber testnet, for real, over a real channel.
-//   RUSD is not available yet, so nothing here claims a RUSD payment.
+// - It pays TUSD, Test Dollar, a self-issued xUDT test stablecoin
+//   deployed following organiser guidance because the RUSD faucet is
+//   down. It is not RUSD and not USDC. Raba is RUSD ready when the
+//   faucet returns. RABA_DEMO_ASSET=cWBTC falls back to cWBTC.
 // - Keys come from environment variables only, are written mode 600
 //   at run time inside the container, and are never logged. The
 //   service process does not receive them at all.
@@ -27,16 +32,22 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ccc } from "@ckb-ccc/core";
 import {
   CKB_FAUCET_URL,
   CKB_RPC_URL,
   CWBTC,
   DEMO,
+  TEST_DOLLAR,
   ckbTestnetAddress,
+  demoAsset,
+  demoChannelLocalTotal,
   demoGroupPayload,
   findDemoChannel,
+  formatBaseUnits,
   hexToBigInt,
   normalizeCkbKey,
+  planDemoRunway,
   renderNodeConfig,
   udtBalanceFromCells,
 } from "./host-lib.mjs";
@@ -58,8 +69,9 @@ const receiverRpc = `http://127.0.0.1:${receiverRpcPort}`;
 const ckbRpcUrl = process.env.CKB_RPC_URL?.trim() || CKB_RPC_URL;
 const fnnBin = process.env.FNN_BIN?.trim() || "fnn";
 
-const ASSET_NOTE =
-  "Hosted demo pays cWBTC on Fiber testnet, for real, over a Fiber channel. RUSD is not available yet, so no payment here is RUSD.";
+// Demo asset, resolved in main once the payer key is known: TUSD
+// type script args derive from the payer lock, cWBTC is fixed.
+let asset = demoAsset(process.env, null);
 
 function log(message) {
   console.log(`[bootstrap] ${message}`);
@@ -193,6 +205,7 @@ function prepareNode(name, keyValue, rpcPort, p2pPort) {
       rpcPort,
       p2pPort,
       ckbRpcUrl,
+      asset,
     }),
   );
   return dir;
@@ -216,12 +229,12 @@ async function ckbBalance(lockScript) {
   return hexToBigInt(result.capacity);
 }
 
-async function cwbtcBalance(lockScript) {
+async function tokenBalance(lockScript) {
   const result = await ckbRpc("get_cells", [
     {
       script: lockScript,
       script_type: "lock",
-      filter: { script: CWBTC.typeScript },
+      filter: { script: asset.typeScript },
     },
     "asc",
     "0x64",
@@ -267,13 +280,45 @@ async function ensureCkb(label, address, lockScript) {
   await waitForBalance(label + " CKB", () => ckbBalance(lockScript), 400n * SHANNONS);
 }
 
-async function ensureCwbtc(address, lockScript) {
-  const balance = await cwbtcBalance(lockScript);
+// Mint Test Dollar to the payer, following the Nervos create-token
+// tutorial: xUDT type script args are the issuer lock hash plus the
+// zero flags field, amount little endian in cell data, owner mode
+// through the issuer lock on the inputs. The payer is the issuer, so
+// supply is whatever the demo mints, stated plainly in the README.
+async function mintTestDollar(payerKey) {
+  const client = new ccc.ClientPublicTestnet({ url: ckbRpcUrl });
+  const signer = new ccc.SignerCkbPrivateKey(client, "0x" + payerKey);
+  const lockScript = (await signer.getAddressObjSecp256k1()).script;
+  const typeScript = await ccc.Script.fromKnownScript(
+    client,
+    ccc.KnownScript.XUdt,
+    asset.typeScript.args,
+  );
+  const tx = ccc.Transaction.from({
+    outputs: [{ lock: lockScript, type: typeScript }],
+    outputsData: [ccc.numLeToBytes(TEST_DOLLAR.mintBaseUnits, 16)],
+  });
+  await tx.addCellDepsOfKnownScripts(client, ccc.KnownScript.XUdt);
+  await tx.completeInputsByCapacity(signer);
+  await tx.completeFeeBy(signer, 1000);
+  const txHash = await signer.sendTransaction(tx);
+  log(
+    `Minted ${formatBaseUnits(TEST_DOLLAR.mintBaseUnits)} TUSD to the payer, tx ${txHash}.`,
+  );
+  await client.waitTransaction(txHash);
+  log("TUSD mint committed on CKB testnet.");
+}
+
+async function ensureDemoToken(address, lockScript, payerKey) {
+  const balance = await tokenBalance(lockScript);
   if (balance >= DEMO.channelFundingBaseUnits) {
-    log("Payer holds enough cWBTC for the demo channel.");
+    log(`Payer holds enough ${asset.symbol} for the demo channel.`);
     return;
   }
-  if (claimAllowed("cwbtc", address)) {
+  if (asset.symbol === TEST_DOLLAR.symbol) {
+    log(`Payer ${asset.symbol} is low, minting Test Dollar.`);
+    await mintTestDollar(payerKey);
+  } else if (claimAllowed("cwbtc", address)) {
     log("Payer cWBTC is low, claiming 100 from the cWBTC faucet.");
     const { ok, status } = await fetchJson(
       `${CWBTC.faucetUrl}/api/claims`,
@@ -287,8 +332,8 @@ async function ensureCwbtc(address, lockScript) {
     log(`cWBTC faucet claim answered ${status}${ok ? "" : ", continuing to balance check"}.`);
   }
   await waitForBalance(
-    "Payer cWBTC",
-    () => cwbtcBalance(lockScript),
+    `Payer ${asset.symbol}`,
+    () => tokenBalance(lockScript),
     DEMO.channelFundingBaseUnits,
   );
 }
@@ -309,14 +354,15 @@ async function waitForNode(label, url, timeoutMs = 180_000) {
   throw new Error(`${label} node did not answer RPC: ${lastError}`);
 }
 
-async function seedIfNeeded(payerAddress, receiverInfo) {
+async function listGroups() {
   const base = `http://127.0.0.1:${servicePort}`;
   const list = await fetchJson(`${base}/groups`);
-  if (!list.ok) throw new Error("The service did not list groups for seeding.");
-  if (Array.isArray(list.body.groups) && list.body.groups.length > 0) {
-    log("A group already exists, demo seed skipped.");
-    return;
-  }
+  if (!list.ok) throw new Error("The service did not list groups.");
+  return Array.isArray(list.body.groups) ? list.body.groups : [];
+}
+
+async function seedDemoGroup(payerAddress, receiverInfo) {
+  const base = `http://127.0.0.1:${servicePort}`;
   const created = await fetchJson(`${base}/groups`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -344,10 +390,54 @@ async function seedIfNeeded(payerAddress, receiverInfo) {
       `Demo group funding was refused: ${funded.body?.error ?? funded.status}.`,
     );
   }
-  log(`Seeded the demo crew group, funded for three paydays (${DEMO.fundRUSD} cWBTC).`);
+  log(
+    `Seeded the demo crew group, funded for ${DEMO.fundPaydays} paydays (${DEMO.fundRUSD} ${asset.symbol}), period ${DEMO.periodSeconds} seconds.`,
+  );
 }
 
-async function setupOnce() {
+// Run the runway plan. Channel cover is ensured before this is
+// called, so a top-up or a fresh seed never promises more than the
+// channel can pay.
+async function ensureDemoGroup(payerAddress, receiverInfo, plan) {
+  const base = `http://127.0.0.1:${servicePort}`;
+  if (plan.action === "none") {
+    log("Demo group runway is healthy, nothing to fund.");
+    return;
+  }
+  if (plan.action === "topup") {
+    const amount = formatBaseUnits(plan.topUpBaseUnits);
+    const funded = await fetchJson(`${base}/groups/${plan.groupId}/fund`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: payerAddress, amountRUSD: amount }),
+    });
+    if (!funded.ok) {
+      throw new Error(
+        `Demo group top-up was refused: ${funded.body?.error ?? funded.status}.`,
+      );
+    }
+    log(
+      `Topped the demo group up by ${amount} ${asset.symbol}, runway back to ${DEMO.targetRunwayPaydays} paydays.`,
+    );
+    return;
+  }
+  if (plan.action === "reseed") {
+    const closed = await fetchJson(`${base}/groups/${plan.groupId}/close`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ employer: payerAddress }),
+    });
+    if (!closed.ok) {
+      throw new Error(
+        `Closing the empty demo group was refused: ${closed.body?.error ?? closed.status}.`,
+      );
+    }
+    log("Closed the empty demo group, seeding a fresh one.");
+  }
+  await seedDemoGroup(payerAddress, receiverInfo);
+}
+
+async function setupOnce(payerKey) {
   setStatus(
     "bootstrapping",
     "Starting Fiber nodes. The demo channel and group are not ready yet.",
@@ -390,13 +480,22 @@ async function setupOnce() {
   log("Payer connected to the receiver node.");
   await sleep(2000);
 
+  // Runway first: the plan says what the demo group needs and how
+  // much channel cover must exist before funding it. A healthy group
+  // needs cover for its balance only, a seed or top-up needs cover
+  // for the new balance, so the group never promises more than the
+  // channel can actually pay.
+  const plan = planDemoRunway(await listGroups(), payerAddress);
   const channels = (await fnnRpc(payerRpc, "list_channels")).channels ?? [];
-  const found = findDemoChannel(channels, receiverInfo.pubkey);
+  const channelLocal = demoChannelLocalTotal(channels, receiverInfo.pubkey, asset.typeScript);
+  log(
+    `Demo runway plan: ${plan.action}. Channel holds ${formatBaseUnits(channelLocal)} ${asset.symbol} spendable, cover needed ${formatBaseUnits(plan.requiredChannelLocalBaseUnits)} ${asset.symbol}.`,
+  );
 
-  if (found.kind !== "ready") {
+  if (channelLocal < plan.requiredChannelLocalBaseUnits) {
     setStatus(
       "bootstrapping",
-      "Funding the demo nodes from the testnet faucets and opening the cWBTC channel. This takes a few minutes on a cold start.",
+      `Funding the demo nodes and opening the ${asset.symbol} channel. This takes a few minutes on a cold start.`,
     );
     await ensureCkb("Payer", payerAddress, payerInfo.default_funding_lock_script);
     await ensureCkb(
@@ -404,37 +503,40 @@ async function setupOnce() {
       receiverAddress,
       receiverInfo.default_funding_lock_script,
     );
-    await ensureCwbtc(payerAddress, payerInfo.default_funding_lock_script);
+    await ensureDemoToken(payerAddress, payerInfo.default_funding_lock_script, payerKey);
 
-    if (found.kind === "none") {
-      log("Opening a 20 cWBTC channel from payer to receiver.");
+    const found = findDemoChannel(channels, receiverInfo.pubkey, asset.typeScript);
+    if (found.kind === "pending") {
+      log("A demo channel is already opening, waiting for it.");
+    } else {
+      log(
+        `Opening a ${formatBaseUnits(DEMO.channelFundingBaseUnits)} ${asset.symbol} channel from payer to receiver.`,
+      );
       await fnnRpc(payerRpc, "open_channel", {
         pubkey: receiverInfo.pubkey,
         funding_amount: "0x" + DEMO.channelFundingBaseUnits.toString(16),
         public: true,
-        funding_udt_type_script: CWBTC.typeScript,
+        funding_udt_type_script: asset.typeScript,
       });
-    } else {
-      log("A demo channel is already opening, waiting for it.");
     }
 
     const deadline = Date.now() + 12 * 60_000;
     for (;;) {
       const current =
         (await fnnRpc(payerRpc, "list_channels")).channels ?? [];
-      const state = findDemoChannel(current, receiverInfo.pubkey);
-      if (state.kind === "ready") break;
+      const local = demoChannelLocalTotal(current, receiverInfo.pubkey, asset.typeScript);
+      if (local >= plan.requiredChannelLocalBaseUnits) break;
       if (Date.now() >= deadline) {
-        throw new Error("The demo channel did not become ready in time.");
+        throw new Error("The demo channel did not cover the group in time.");
       }
       await sleep(10_000);
     }
-    log("Demo cWBTC channel is ready.");
+    log(`Demo ${asset.symbol} channel covers the group.`);
   } else {
-    log("Demo cWBTC channel is already ready.");
+    log(`Demo ${asset.symbol} channel already covers the group.`);
   }
 
-  await seedIfNeeded(payerAddress, receiverInfo);
+  await ensureDemoGroup(payerAddress, receiverInfo, plan);
 
   // Optional realism: connect to the public testnet relay. The demo
   // channel is direct and local, so nothing depends on this.
@@ -452,16 +554,18 @@ async function setupOnce() {
 
   setStatus(
     "ready",
-    "Demo crew group is live. Payday pays cWBTC on Fiber testnet, not RUSD.",
+    `Demo crew group is live. Payday pays ${asset.symbol} on Fiber testnet. ${asset.note}`,
   );
 }
 
-async function setupLoop() {
+async function setupLoop(payerKey) {
   for (;;) {
     try {
-      await setupOnce();
-      // Stay self-healing: recheck now and then. A drained or lost
-      // channel gets a fresh one, an existing group is never reseeded.
+      await setupOnce(payerKey);
+      // Stay self-healing: recheck every few minutes. Runway is
+      // topped up before it runs low, a drained channel gets a fresh
+      // one beside it, and an empty group with piled up periods is
+      // closed and reseeded, so judges never find a dead demo.
       await sleep(5 * 60_000);
     } catch (error) {
       setStatus(
@@ -475,7 +579,7 @@ async function setupLoop() {
 
 // --- main ----------------------------------------------------------------------
 
-function main() {
+async function main() {
   mkdirSync(hostDataDir, { recursive: true });
   setStatus("starting", "Hosted demo is starting.");
 
@@ -486,6 +590,23 @@ function main() {
   if (!payerKey) missing.push("RABA_PAYER_CKB_KEY");
   if (!receiverKey) missing.push("RABA_RECEIVER_CKB_KEY");
   if (!password) missing.push("FIBER_SECRET_KEY_PASSWORD");
+
+  // Resolve the demo asset before anything starts. TUSD args derive
+  // from the payer lock script hash plus zero flags, so the token is
+  // the same on every cold boot with the same payer key, and both
+  // node configs whitelist it from the first start.
+  if (payerKey && String(process.env.RABA_DEMO_ASSET ?? "").trim() !== "cWBTC") {
+    const client = new ccc.ClientPublicTestnet({ url: ckbRpcUrl });
+    const signer = new ccc.SignerCkbPrivateKey(client, "0x" + payerKey);
+    const lockScript = (await signer.getAddressObjSecp256k1()).script;
+    asset = demoAsset(process.env, lockScript.hash() + "00000000");
+    log(
+      `Demo asset TUSD, Test Dollar, type script args ${asset.typeScript.args}.`,
+    );
+  } else {
+    asset = demoAsset(process.env, null);
+    log(`Demo asset ${asset.symbol}.`);
+  }
 
   // The service starts first and never receives the keys, so health
   // answers at once and honestly even when setup cannot proceed.
@@ -507,20 +628,19 @@ function main() {
     log(`No built web app at ${staticDir}, service runs API only.`);
     delete serviceEnv.RABA_STATIC_DIR;
   }
-  // Asset honesty defaults for the hosted demo. The host may set the
-  // same values explicitly, they must stay cWBTC while RUSD is not
-  // available.
-  serviceEnv.RABA_ASSET_SYMBOL =
-    process.env.RABA_ASSET_SYMBOL?.trim() || CWBTC.symbol;
-  serviceEnv.RABA_ASSET_NOTE = process.env.RABA_ASSET_NOTE?.trim() || ASSET_NOTE;
-  if (
-    !process.env.RABA_ASSET_CODE_HASH &&
-    !process.env.RABA_ASSET_TYPE_SCRIPT_JSON &&
-    !process.env.RUSD_CODE_HASH
-  ) {
-    serviceEnv.RABA_ASSET_CODE_HASH = CWBTC.typeScript.code_hash;
-    serviceEnv.RABA_ASSET_HASH_TYPE = CWBTC.typeScript.hash_type;
-    serviceEnv.RABA_ASSET_ARGS = CWBTC.typeScript.args;
+  // Asset honesty for the hosted demo: symbol, note and type script
+  // all come from the resolved demo asset, never from stale host
+  // values, so the service cannot label a TUSD payment as anything
+  // else.
+  serviceEnv.RABA_ASSET_SYMBOL = asset.symbol;
+  serviceEnv.RABA_ASSET_NOTE = asset.note;
+  delete serviceEnv.RABA_ASSET_TYPE_SCRIPT_JSON;
+  delete serviceEnv.RUSD_TYPE_SCRIPT_JSON;
+  delete serviceEnv.RUSD_CODE_HASH;
+  if (asset.typeScript.args) {
+    serviceEnv.RABA_ASSET_CODE_HASH = asset.typeScript.code_hash;
+    serviceEnv.RABA_ASSET_HASH_TYPE = asset.typeScript.hash_type;
+    serviceEnv.RABA_ASSET_ARGS = asset.typeScript.args;
   }
   serviceEnv.NO_PROXY = "127.0.0.1,localhost";
 
@@ -568,7 +688,10 @@ function main() {
     { delayMs: 5000 },
   );
 
-  setupLoop().catch((error) => log(`Setup loop stopped: ${error.message}`));
+  setupLoop(payerKey).catch((error) => log(`Setup loop stopped: ${error.message}`));
 }
 
-main();
+main().catch((error) => {
+  setStatus("blocked", `Hosted demo could not start: ${error.message}`);
+  log(`Main failed: ${error.message}`);
+});

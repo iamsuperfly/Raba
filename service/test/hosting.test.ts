@@ -98,18 +98,30 @@ test("key normalization accepts hex with or without 0x, rejects the rest", () =>
   assert.equal(host.normalizeCkbKey(undefined), null);
 });
 
-test("node config keeps RPC and P2P on localhost and whitelists cWBTC", () => {
+test("node config keeps RPC and P2P on localhost and whitelists the demo asset", () => {
+  const args = "0x" + "ab".repeat(32) + "00000000";
+  const asset = host.demoAsset({}, args);
+  assert.equal(asset.symbol, "TUSD");
+  assert.equal(asset.name, "Test Dollar");
+  assert.match(asset.note, /not RUSD and not USDC/);
   const config = host.renderNodeConfig({
     name: "raba-payer",
     rpcPort: 8227,
     p2pPort: 8228,
     ckbRpcUrl: "https://testnet.ckbapp.dev/",
+    asset,
   });
   assert.match(config, /listening_addr: "\/ip4\/127\.0\.0\.1\/tcp\/8228"/);
   assert.match(config, /listening_addr: "127\.0\.0\.1:8227"/);
-  assert.match(config, /name: cWBTC/);
-  assert.match(config, /auto_accept_amount: 2000000000/);
+  assert.match(config, /name: Test Dollar/);
+  assert.ok(config.includes(`args: "^${args}$"`));
+  assert.match(config, /auto_accept_amount: 8000000000/);
   assert.doesNotMatch(config, /0\.0\.0\.0/);
+
+  // cWBTC stays available as the fallback asset config.
+  const fallback = host.demoAsset({ RABA_DEMO_ASSET: "cWBTC" }, args);
+  assert.equal(fallback.symbol, "cWBTC");
+  assert.deepEqual(fallback.typeScript, host.CWBTC.typeScript);
 });
 
 test("demo channel picking needs ready state and one payday of balance", () => {
@@ -155,13 +167,13 @@ test("UDT balance sums little endian u128 cell data", () => {
   );
 });
 
-test("demo seed pays every person to the receiver node, three paydays funded", () => {
+test("demo seed pays every person to the receiver node, 21 paydays funded", () => {
   const payload = host.demoGroupPayload({
     employerAddress: "cktemployer",
     receiverPubkey: "02receiver",
     now: 1_000_000,
   });
-  assert.equal(payload.periodSeconds, 120);
+  assert.equal(payload.periodSeconds, 600);
   assert.equal(payload.firstPaydayAt, 1_060_000);
   assert.deepEqual(
     payload.people.map((p: { amountRUSD: string }) => p.amountRUSD),
@@ -172,10 +184,111 @@ test("demo seed pays every person to the receiver node, three paydays funded", (
       (p: { payeeNodePubkey: string }) => p.payeeNodePubkey === "02receiver",
     ),
   );
-  assert.equal(host.DEMO.fundRUSD, "10.65");
+  assert.equal(host.DEMO.fundRUSD, "74.55");
+  assert.equal(
+    host.DEMO.fundBaseUnits,
+    BigInt(host.DEMO.fundPaydays) * host.DEMO.perPaydayBaseUnits,
+  );
+  assert.ok(host.DEMO.fundPaydays > host.DEMO.targetRunwayPaydays);
   assert.ok(
-    host.DEMO.channelFundingBaseUnits >= 1_065_000_000n,
+    host.DEMO.channelFundingBaseUnits >= host.DEMO.fundBaseUnits,
     "channel can pay everything the group promises",
+  );
+});
+
+test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
+  const employer = "cktpayer";
+  const group = (over: Record<string, unknown>) => ({
+    id: "g1",
+    name: "Demo crew",
+    employer,
+    closed: false,
+    createdAt: 1000,
+    runwayPeriods: "20",
+    unpaidStartedPeriods: 1,
+    balanceBaseUnits: "7455000000",
+    ...over,
+  });
+
+  // No demo group, and a visitor group does not count.
+  assert.equal(host.planDemoRunway([], employer).action, "seed");
+  assert.equal(
+    host.planDemoRunway([group({ name: "Visitor crew" })], employer).action,
+    "seed",
+  );
+  assert.equal(
+    host.planDemoRunway([group({ closed: true })], employer).action,
+    "seed",
+  );
+  assert.equal(
+    host.planDemoRunway([], employer).requiredChannelLocalBaseUnits,
+    host.DEMO.fundBaseUnits,
+  );
+
+  // Healthy runway: no funding, cover is the balance itself.
+  const healthy = host.planDemoRunway([group({})], employer);
+  assert.equal(healthy.action, "none");
+  assert.equal(healthy.requiredChannelLocalBaseUnits, 7_455_000_000n);
+
+  // Runway 3, one due: top up 17 paydays back to 20, cover grows.
+  const low = host.planDemoRunway(
+    [group({ runwayPeriods: "3", balanceBaseUnits: "1420000000" })],
+    employer,
+  );
+  assert.equal(low.action, "topup");
+  assert.equal(low.topUpBaseUnits, 17n * host.DEMO.perPaydayBaseUnits);
+  assert.equal(
+    low.requiredChannelLocalBaseUnits,
+    1_420_000_000n + 17n * host.DEMO.perPaydayBaseUnits,
+  );
+  assert.equal(host.formatBaseUnits(low.topUpBaseUnits), "60.35");
+
+  // Empty with periods piled up: close and reseed, never fund backlog.
+  const stale = host.planDemoRunway(
+    [group({ runwayPeriods: "0", unpaidStartedPeriods: 9, balanceBaseUnits: "0" })],
+    employer,
+  );
+  assert.equal(stale.action, "reseed");
+  assert.equal(stale.groupId, "g1");
+
+  // Empty but only just due: top up, the judge can still run it.
+  const justDue = host.planDemoRunway(
+    [group({ runwayPeriods: "0", unpaidStartedPeriods: 1, balanceBaseUnits: "355000000" })],
+    employer,
+  );
+  assert.equal(justDue.action, "topup");
+
+  // Latest demo group wins over an older empty one.
+  const mixed = host.planDemoRunway(
+    [
+      group({ id: "old", createdAt: 500, runwayPeriods: "0", unpaidStartedPeriods: 9 }),
+      group({ id: "new", createdAt: 2000 }),
+    ],
+    employer,
+  );
+  assert.equal(mixed.action, "none");
+  assert.equal(mixed.groupId, "new");
+});
+
+test("channel local total sums ready demo channels only", () => {
+  const receiver = "02" + "11".repeat(32);
+  const channel = (over: Record<string, unknown>) => ({
+    pubkey: receiver,
+    funding_udt_type_script: host.CWBTC.typeScript,
+    state: { state_name: "ChannelReady" },
+    local_balance: "0x2faf0800", // 8 cWBTC
+    ...over,
+  });
+  assert.equal(
+    host.demoChannelLocalTotal([channel({}), channel({})], receiver),
+    1_600_000_000n,
+  );
+  assert.equal(
+    host.demoChannelLocalTotal(
+      [channel({ state: { state_name: "ChannelClosed" } })],
+      receiver,
+    ),
+    0n,
   );
 });
 

@@ -88,10 +88,10 @@ export default function Create() {
 
   return (
     <main className="ledger-bg">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[1.5fr_1fr] lg:py-16">
+      <div className="mx-auto grid max-w-[1240px] gap-10 px-4 py-12 lg:grid-cols-[1.5fr_1fr] lg:py-8">
         <div>
           <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Create a group</p>
-          <h1 className="mt-3 font-display text-5xl font-black tracking-tight text-pine-ink sm:text-6xl">
+          <h1 className="mt-3 font-display text-5xl font-black uppercase tracking-tight text-pine-ink sm:text-6xl">
             Who gets paid, <span className="italic text-pine">and when?</span>
           </h1>
           <p className="mt-4 max-w-xl text-lg leading-relaxed text-pine-ink/75">
@@ -110,7 +110,7 @@ export default function Create() {
               </legend>
               <div className="mt-3 space-y-3">
                 {rows.map((r, i) => (
-                  <div key={i} className="rise card-lift rounded-2xl border border-pine/20 bg-cream-3 p-4">
+                  <div key={i} className="rise card-lift rounded-none border border-pine-ink bg-cream-3 p-4">
                     <div className="mb-3 flex items-center justify-between">
                       <span className="font-mono text-xs font-bold uppercase tracking-wider text-pine">
                         Person {i + 1}
@@ -138,7 +138,7 @@ export default function Create() {
               <button
                 onClick={() => rows.length < 100 && setRows((rs) => [...rs, { name: "", address: "", amount: "" }])}
                 disabled={rows.length >= 100}
-                className="press mt-3 rounded-full border border-dashed border-pine/40 px-5 py-2.5 text-sm font-bold text-pine hover:bg-pine hover:text-cream disabled:opacity-50"
+                className="press mt-3 rounded-none border border-dashed border-pine-ink px-5 py-2.5 text-sm font-bold text-pine hover:bg-pine hover:text-cream disabled:opacity-50"
               >
                 + Add a person
               </button>
@@ -153,8 +153,8 @@ export default function Create() {
                     onClick={() => { setPreset(secs); setUseCustom(false); }}
                     data-active={!useCustom && preset === secs}
                     aria-pressed={!useCustom && preset === secs}
-                    className={`nav-pill rounded-full px-4 py-2 text-sm font-bold ${
-                      !useCustom && preset === secs ? "bg-pine text-cream" : "border border-pine/30 text-pine hover:bg-pine/10"
+                    className={`nav-pill rounded-none px-4 py-2 text-sm font-bold ${
+                      !useCustom && preset === secs ? "bg-pine text-cream" : "border border-pine-ink text-pine hover:bg-pine/10"
                     }`}
                   >
                     {label}
@@ -164,8 +164,8 @@ export default function Create() {
                   onClick={() => setUseCustom(true)}
                   data-active={useCustom}
                   aria-pressed={useCustom}
-                  className={`nav-pill rounded-full px-4 py-2 text-sm font-bold ${
-                    useCustom ? "bg-pine text-cream" : "border border-pine/30 text-pine hover:bg-pine/10"
+                  className={`nav-pill rounded-none px-4 py-2 text-sm font-bold ${
+                    useCustom ? "bg-pine text-cream" : "border border-pine-ink text-pine hover:bg-pine/10"
                   }`}
                 >
                   Custom
@@ -218,9 +218,9 @@ export default function Create() {
         </div>
 
         <aside className="lg:sticky lg:top-28 lg:self-start">
-          <div className="dark-ledger card-lift rounded-[28px] bg-pine p-6 text-cream shadow-[0_24px_60px_-24px_rgba(0,41,27,0.55)] sm:p-7">
+          <div className="dark-ledger card-lift rounded-none bg-pine p-6 text-cream shadow-[8px_8px_0_#02120b] sm:p-7">
             <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Live preview</p>
-            <h2 className="mt-2 font-display text-3xl font-black leading-tight">
+            <h2 className="mt-2 font-display text-3xl font-black uppercase leading-tight">
               {name.trim() || "Your group"}
             </h2>
             <p className="mt-1 text-sm text-cream/75">

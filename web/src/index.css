@@ -1,22 +1,25 @@
 @import "tailwindcss";
 
 @theme {
-  --color-cream: #fcebca;
-  --color-cream-2: #f6dfae;
-  --color-cream-3: #fff6e0;
-  --color-pine: #00613c;
-  --color-pine-deep: #00402a;
-  --color-pine-ink: #00291b;
-  --color-pine-soft: #d9e8cf;
-  --color-pine-mist: #eef3dc;
-  --font-display: "Fraunces Variable", Georgia, serif;
-  --font-sans: "Inter Variable", system-ui, sans-serif;
+  /* Raba identity at full intensity: bright cream canvas, saturated
+     green, near-black green ink. Same family grade as the live
+     apps: black bars, hard borders, offset shadows, square boxes. */
+  --color-cream: #fff3d6;
+  --color-cream-2: #ffe3a3;
+  --color-cream-3: #ffffff;
+  --color-pine: #00804d;
+  --color-pine-deep: #005c36;
+  --color-pine-ink: #02120b;
+  --color-pine-soft: #b7e4c7;
+  --color-pine-mist: #e9f5e3;
+  --font-display: "Inter Variable", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-sans: "Inter Variable", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
 html { scroll-behavior: smooth; }
 body {
-  background: var(--color-cream);
+  background: #f7f3e8;
   color: var(--color-pine-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -25,20 +28,41 @@ body {
 ::selection { background: var(--color-pine); color: var(--color-cream); }
 button { -webkit-tap-highlight-color: transparent; cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-:focus-visible { outline: 3px solid rgba(0, 97, 60, 0.45); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--color-pine); outline-offset: 2px; }
 
 /* fine ledger rules on cream, like ruled pay paper */
-.ledger-bg {
-  background-image:
-    linear-gradient(to right, rgba(0, 97, 60, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 97, 60, 0.055) 1px, transparent 1px);
-  background-size: 72px 72px;
+.ledger-bg { background: #f7f3e8; }
+.dark-ledger { background: var(--color-pine-ink); }
+
+/* solid boxes: hard border, offset shadow, no soft blur anywhere */
+.box {
+  border: 2px solid var(--color-pine-ink);
+  background: #ffffff;
+  box-shadow: 6px 6px 0 var(--color-pine-ink);
 }
-.dark-ledger {
-  background-image:
-    linear-gradient(to right, rgba(252, 235, 202, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(252, 235, 202, 0.05) 1px, transparent 1px);
-  background-size: 72px 72px;
+.box-head {
+  padding: 12px;
+  font-size: 15px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 2px solid var(--color-pine-ink);
+}
+.footer-giant {
+  font-weight: 900;
+  font-size: clamp(80px, 19vw, 300px);
+  line-height: 0.74;
+  letter-spacing: -0.05em;
+  color: var(--color-pine-soft);
+  opacity: 0.16;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+  width: 100%;
+  margin: 16px 0 -0.13em;
+}
+@media (max-width: 767px) {
+  body { padding-bottom: 64px; }
 }
 
 /* ---------- motion: one easing family, everything intentional ---------- */
@@ -74,16 +98,17 @@ button:disabled { cursor: not-allowed; }
 .payslip-in { animation: payslip-in 0.5s var(--ease-out) both; }
 
 .card-lift {
-  transition: transform 0.28s var(--ease-out), box-shadow 0.28s var(--ease-out), border-color 0.28s var(--ease-out);
+  border-width: 2px !important;
+  box-shadow: 6px 6px 0 var(--color-pine-ink);
+  transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out);
   will-change: transform;
 }
 @media (hover: hover) {
   .card-lift:hover {
-    transform: translateY(-4px);
-    border-color: rgba(0, 97, 60, 0.45);
-    box-shadow: 0 16px 32px -18px rgba(0, 41, 27, 0.45), 0 2px 0 rgba(0, 97, 60, 0.12);
+    transform: translate(-2px, -2px);
+    box-shadow: 9px 9px 0 var(--color-pine-ink);
   }
-  .group-row:hover { background: rgba(0, 97, 60, 0.05); }
+  .group-row:hover { background: var(--color-pine-mist); }
 }
 .group-row { transition: background 0.25s var(--ease-out), padding-left 0.25s var(--ease-out); }
 @media (hover: hover) { .group-row:hover { padding-left: 0.75rem; } }
@@ -95,8 +120,8 @@ button:disabled { cursor: not-allowed; }
 }
 @media (hover: hover) { .press:hover:not(:disabled) { transform: translateY(-1px); } }
 .press:active:not(:disabled) {
-  transform: translateY(2px) scale(0.985);
-  box-shadow: 0 0 0 rgba(0, 41, 27, 0) !important;
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--color-pine-ink) !important;
 }
 
 /* nav pills: the active pill settles in, inactive ones warm up on hover */
@@ -143,7 +168,7 @@ button:disabled { cursor: not-allowed; }
   font-family: var(--font-mono);
   letter-spacing: 0.18em;
   border: 2px solid currentColor;
-  border-radius: 4px;
+  border-radius: 0;
   padding: 2px 8px 1px;
   transform: rotate(-6deg);
   text-transform: uppercase;
@@ -184,8 +209,8 @@ button:disabled { cursor: not-allowed; }
 
 input, select, textarea { outline: none; }
 input:focus, select:focus, textarea:focus {
-  border-color: var(--color-pine) !important;
-  box-shadow: 0 0 0 3px rgba(0, 97, 60, 0.18);
+  border-color: var(--color-pine-ink) !important;
+  box-shadow: 4px 4px 0 var(--color-pine);
 }
 input, select, textarea { transition: border-color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out); }
 

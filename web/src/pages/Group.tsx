@@ -51,7 +51,7 @@ export default function GroupPage({ id }: { id: string }) {
 
   if (!group)
     return (
-      <main className="mx-auto max-w-7xl px-4 py-20 text-center sm:px-6">
+      <main className="mx-auto max-w-[1240px] px-4 py-20 text-center">
         <p className="font-mono text-sm text-pine-ink/60">Loading group...</p>
         {message && <div className="mx-auto mt-4 max-w-md"><Notice kind={message.kind}>{message.text}</Notice></div>}
       </main>
@@ -75,18 +75,18 @@ export default function GroupPage({ id }: { id: string }) {
 
   return (
     <main>
-      <section className="dark-ledger bg-pine text-cream">
-        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:py-14">
+      <section className="mx-auto max-w-[1240px] px-4 pt-4">
+        <div className="border-2 border-pine-ink bg-pine px-5 py-7 text-cream shadow-[8px_8px_0_#02120b] sm:px-7">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
-                <span className="live-dot inline-block h-2 w-2 rounded-full bg-cream" />
+                <span className="live-dot inline-block h-2 w-2 rounded-none bg-cream" />
                 {periodLabel(group.periodSeconds)} · employer{" "}
                 <span className="font-mono normal-case tracking-normal" title={group.employerAddress}>
                   {shortAddress(group.employerAddress)}
                 </span>
               </p>
-              <h1 className="mt-2 font-display text-5xl font-black leading-none tracking-tight sm:text-6xl">{group.name}</h1>
+              <h1 className="mt-2 font-display text-5xl font-black uppercase leading-none tracking-tight sm:text-6xl">{group.name}</h1>
             </div>
             <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
           </div>
@@ -99,7 +99,7 @@ export default function GroupPage({ id }: { id: string }) {
               {group.status === "open" ? (
                 <Countdown targetIso={group.nextPaydayAt} big />
               ) : (
-                <p className="font-display text-5xl font-black">Closed</p>
+                <p className="font-display text-5xl font-black uppercase">Closed</p>
               )}
               <p className="mt-2 text-sm text-cream/75">
                 {group.status === "open" && <>Next payday: {dateTime(group.nextPaydayAt)}. </>}
@@ -110,18 +110,18 @@ export default function GroupPage({ id }: { id: string }) {
               <dl className="grid w-full grid-cols-2 gap-4 sm:flex sm:w-auto sm:gap-10 lg:text-right">
                 <div>
                   <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Balance covers</dt>
-                  <dd className="whitespace-nowrap font-display text-[28px] font-black leading-tight sm:text-4xl">{group.runwayPaydays} paydays</dd>
+                  <dd className="whitespace-nowrap font-display text-[21px] font-black uppercase leading-tight sm:text-4xl">{group.runwayPaydays} paydays</dd>
                 </div>
                 <div>
                   <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Per payday</dt>
-                  <dd className="whitespace-nowrap font-display text-[28px] font-black leading-tight sm:text-4xl">{rusd(group.totalPerPeriodCents)} <span className="text-base sm:text-lg">{ASSET}</span></dd>
+                  <dd className="whitespace-nowrap font-display text-[21px] font-black uppercase leading-tight sm:text-4xl">{rusd(group.totalPerPeriodCents)} <span className="text-base sm:text-lg">{ASSET}</span></dd>
                 </div>
               </dl>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
               <button
                 onClick={run}
                 disabled={busy || group.status === "closed"}
-                className="press rounded-full bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[0_3px_0_rgba(0,41,27,0.6)] hover:bg-cream-3 disabled:opacity-50"
+                className="press rounded-none bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-50"
               >
                 {busy ? "Working..." : "Run payday"}
               </button>
@@ -139,12 +139,12 @@ export default function GroupPage({ id }: { id: string }) {
         </div>
       </section>
 
-      <div className="mx-auto max-w-7xl space-y-12 px-4 py-10 sm:px-6 lg:py-14">
+      <div className="mx-auto max-w-[1240px] space-y-12 px-4 py-10 lg:py-8">
         <GroupFacts group={group} />
 
         <section aria-labelledby="people-h">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 id="people-h" className="font-display text-3xl font-black tracking-tight text-pine-ink sm:text-4xl">
+            <h2 id="people-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink sm:text-4xl">
               People
             </h2>
             <p className="text-sm text-pine-ink/65">
@@ -158,7 +158,7 @@ export default function GroupPage({ id }: { id: string }) {
               </Notice>
             </div>
           )}
-          <ul className="mt-5 divide-y divide-pine/15 border-y border-pine/15">
+          <ul className="mt-5 divide-y divide-pine/15 border-y border-pine-ink">
             {group.people.filter((p) => p.active).map((p, i) => (
               <li key={p.id} className="py-4">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -166,14 +166,14 @@ export default function GroupPage({ id }: { id: string }) {
                   <span className="font-display text-xl font-bold text-pine-ink">{p.name}</span>
                   <span className="font-mono text-[11px] text-pine-ink/55" title={p.address}>{shortAddress(p.address)}</span>
                   {wallet.address === p.address && (
-                    <span className="rounded-full bg-pine px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-cream">You</span>
+                    <span className="rounded-none bg-pine px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-cream">You</span>
                   )}
                   <span className="ml-auto font-mono text-lg font-bold text-pine">
                     {rusd(p.amountCents)} <span className="text-xs">{ASSET}</span>
                   </span>
                 </div>
                 {p.heldCents > 0 && (
-                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-pine/25 bg-pine-mist px-4 py-3">
+                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-none border border-pine-ink bg-pine-mist px-4 py-3">
                     <p className="text-sm font-medium text-pine-ink">
                       <strong>{rusd(p.heldCents)} {ASSET} held</strong> for {p.name}. The share could not be
                       delivered, so it stayed safe in the group.
@@ -217,7 +217,7 @@ export default function GroupPage({ id }: { id: string }) {
                   </button>
                 </div>
                 {editing === p.id && (
-                  <div className="mt-3 grid gap-3 rounded-2xl border border-pine/20 bg-cream-3 p-4 sm:grid-cols-[1fr_1.4fr_0.7fr_auto] sm:items-end">
+                  <div className="mt-3 grid gap-3 rounded-none border border-pine-ink bg-cream-3 p-4 sm:grid-cols-[1fr_1.4fr_0.7fr_auto] sm:items-end">
                     <Field label="Name">
                       <input className={inputCls} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
                     </Field>
@@ -249,8 +249,8 @@ export default function GroupPage({ id }: { id: string }) {
           </ul>
         </section>
 
-        <section aria-labelledby="employer-h" className="rounded-[28px] border border-pine/20 bg-cream-3 p-6 sm:p-8">
-          <h2 id="employer-h" className="font-display text-3xl font-black tracking-tight text-pine-ink">
+        <section aria-labelledby="employer-h" className="rounded-none border border-pine-ink bg-cream-3 p-6 sm:p-8">
+          <h2 id="employer-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink">
             Employer panel
           </h2>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
@@ -314,14 +314,14 @@ export default function GroupPage({ id }: { id: string }) {
                 </div>
               </Field>
 
-              <div className="border-t border-pine/15 pt-5">
+              <div className="border-t border-pine-ink pt-5">
                 <h3 className="text-sm font-bold text-pine-ink">Hand the group to a new employer</h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
                   Two steps, so nobody can take the group by accident. First the current employer
                   names the new wallet. Then the new employer connects and accepts.
                 </p>
                 {group.pendingEmployerAddress ? (
-                  <div className="mt-3 rounded-2xl border border-pine/25 bg-pine-mist px-4 py-3 text-sm">
+                  <div className="mt-3 rounded-none border border-pine-ink bg-pine-mist px-4 py-3 text-sm">
                     <p>
                       Handover waiting for{" "}
                       <span className="font-mono text-xs" title={group.pendingEmployerAddress}>
@@ -402,7 +402,7 @@ export default function GroupPage({ id }: { id: string }) {
                 </div>
               </fieldset>
 
-              <div className="border-t border-pine/15 pt-5">
+              <div className="border-t border-pine-ink pt-5">
                 <h3 className="text-sm font-bold text-pine-ink">Close the group</h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
                   Closing stops every future payday. Started paydays and held shares can still be paid and claimed. Type the
@@ -425,7 +425,7 @@ export default function GroupPage({ id }: { id: string }) {
                         return "The group is closed. Payday will not run again.";
                       })
                     }
-                    className="press rounded-full border border-pine px-5 py-2.5 text-sm font-bold text-pine hover:bg-pine hover:text-cream disabled:cursor-not-allowed disabled:opacity-40"
+                    className="press rounded-none border border-pine px-5 py-2.5 text-sm font-bold text-pine hover:bg-pine hover:text-cream disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Close group
                   </button>
@@ -437,7 +437,7 @@ export default function GroupPage({ id }: { id: string }) {
 
         <section aria-labelledby="slips-h">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 id="slips-h" className="font-display text-3xl font-black tracking-tight text-pine-ink sm:text-4xl">
+            <h2 id="slips-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink sm:text-4xl">
               Payslips
             </h2>
             <div className="flex gap-2">
@@ -452,8 +452,8 @@ export default function GroupPage({ id }: { id: string }) {
                   onClick={() => setSlipTab(tab)}
                   data-active={slipTab === tab}
                   aria-pressed={slipTab === tab}
-                  className={`nav-pill rounded-full px-4 py-2 text-sm font-bold ${
-                    slipTab === tab ? "bg-pine text-cream" : "border border-pine/30 text-pine hover:bg-pine/10"
+                  className={`nav-pill rounded-none px-4 py-2 text-sm font-bold ${
+                    slipTab === tab ? "bg-pine text-cream" : "border border-pine-ink text-pine hover:bg-pine/10"
                   }`}
                 >
                   {label}

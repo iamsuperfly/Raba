@@ -1,9 +1,10 @@
 // Which asset payday amounts are paid in, stated plainly.
 //
 // Raba amounts are built for RUSD, the dollar asset, so RUSD is the
-// default symbol. The hosted demo pays in cWBTC instead, because no
-// testnet RUSD was available during this build and token rails are
-// proven with cWBTC (same 8 decimals). The symbol and the plain note
+// default symbol. The hosted demo pays TUSD, Test Dollar, instead: a
+// self-issued xUDT test stablecoin deployed following organiser
+// guidance because the RUSD faucet is down, same 8 decimals. It is
+// not RUSD and not USDC. The symbol and the plain note
 // beside it come from the environment, so the service never claims a
 // payment was RUSD when it was not. GET /info and GET /health carry
 // this, and the web app can show it as written.

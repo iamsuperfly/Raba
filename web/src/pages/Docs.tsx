@@ -152,14 +152,14 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
 export default function Docs() {
   return (
     <main className="ledger-bg">
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16">
+      <div className="mx-auto max-w-[1240px] px-4 py-12 lg:py-8">
         <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Docs</p>
-        <h1 className="mt-3 max-w-3xl font-display text-5xl font-black tracking-tight text-pine-ink sm:text-6xl">
+        <h1 className="mt-3 max-w-3xl font-display text-5xl font-black uppercase tracking-tight text-pine-ink sm:text-6xl">
           Plain words. <span className="italic text-pine">No fine print games.</span>
         </h1>
 
-        <section className="dark-ledger mt-10 rounded-[28px] bg-pine p-6 text-cream sm:p-8" aria-labelledby="judge-h">
-          <h2 id="judge-h" className="font-display text-3xl font-black sm:text-4xl">
+        <section className="dark-ledger mt-10 rounded-none bg-pine p-6 text-cream sm:p-8" aria-labelledby="judge-h">
+          <h2 id="judge-h" className="font-display text-3xl font-black uppercase sm:text-4xl">
             The two minute path
           </h2>
           <ol className="stagger mt-5 grid gap-4 md:grid-cols-5">
@@ -170,8 +170,8 @@ export default function Docs() {
               "Open the proof page. Every check re-runs, every cent accounted for.",
               "Create your own group with a 2 minute period and watch it pay.",
             ].map((step, i) => (
-              <li key={step} className="card-lift rounded-2xl border border-cream/25 p-4">
-                <span className="font-display text-3xl font-black text-cream/60">{i + 1}</span>
+              <li key={step} className="card-lift rounded-none border border-cream/25 p-4">
+                <span className="font-display text-3xl font-black uppercase text-cream/60">{i + 1}</span>
                 <p className="mt-2 text-sm leading-relaxed text-cream/90">{step}</p>
               </li>
             ))}
@@ -179,13 +179,13 @@ export default function Docs() {
           <div className="mt-6 flex flex-wrap gap-3">
             <button
               onClick={() => go("/")}
-              className="press rounded-full bg-cream px-6 py-3 text-[15px] font-black text-pine shadow-[0_3px_0_rgba(0,41,27,0.6)] hover:bg-cream-3"
+              className="press rounded-none bg-cream px-6 py-3 text-[15px] font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3"
             >
               Start on the home page
             </button>
             <button
               onClick={() => go("/create")}
-              className="press rounded-full border border-cream/50 px-6 py-3 text-[15px] font-bold text-cream hover:bg-cream hover:text-pine"
+              className="press rounded-none border border-cream/50 px-6 py-3 text-[15px] font-bold text-cream hover:bg-cream hover:text-pine"
             >
               Create a 2 minute group
             </button>
@@ -210,14 +210,14 @@ export default function Docs() {
                 <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-pine/60">
                   {String(i + 1).padStart(2, "0")}
                 </p>
-                <h2 className="mt-1 font-display text-4xl font-black tracking-tight text-pine-ink">{s.title}</h2>
+                <h2 className="mt-1 font-display text-4xl font-black uppercase tracking-tight text-pine-ink">{s.title}</h2>
                 <div className="mt-3 space-y-3 text-[17px] leading-relaxed text-pine-ink/80 [&_li]:ml-5 [&_li]:list-disc [&_ul]:space-y-2">
                   {s.body}
                 </div>
               </section>
             ))}
-            <div className="rounded-[28px] border border-pine/25 bg-cream-3 p-6 sm:p-8">
-              <h2 className="font-display text-3xl font-black text-pine-ink">Ready when the countdown lands</h2>
+            <div className="rounded-none border border-pine-ink bg-cream-3 p-6 sm:p-8">
+              <h2 className="font-display text-3xl font-black uppercase text-pine-ink">Ready when the countdown lands</h2>
               <p className="mt-2 text-pine-ink/75">Create a group, fund it, and let payday run itself.</p>
               <PrimaryButton className="mt-5" onClick={() => go("/create")}>
                 Create your group
