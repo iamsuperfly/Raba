@@ -164,8 +164,27 @@ export class RabaService {
     return wallet;
   }
 
+  // Committed TUSD derived from group funding records: every fund entry
+  // by the group employer, minus withdrawals back to that employer.
+  // This repairs wallets whose stored spent ledger missed a funding
+  // (for example a group created before walletOwned was recorded).
+  private committedOf(address: string): bigint | undefined {
+    let committed = 0n;
+    let seen = false;
+    for (const entry of this.state.ledger) {
+      if (entry.counterparty !== address) continue;
+      const group = this.state.groups.find((g) => g.id === entry.groupId);
+      if (!group || group.employer !== address) continue;
+      if (entry.kind === "fund") { committed += entry.amountBaseUnits; seen = true; }
+      if (entry.kind === "withdraw") { committed -= entry.amountBaseUnits; seen = true; }
+    }
+    return seen ? (committed > 0n ? committed : 0n) : undefined;
+  }
+
   private spentOf(wallet: WalletAccount | undefined): bigint {
     if (!wallet) return 0n;
+    const committed = this.committedOf(wallet.address);
+    if (committed !== undefined) return committed;
     if (wallet.spentBaseUnits !== undefined) return wallet.spentBaseUnits;
     // Migrate legacy mirrored credit: claimed minus available was spent.
     const spent = wallet.totalClaimedBaseUnits - wallet.balanceBaseUnits;
@@ -265,6 +284,14 @@ export class RabaService {
       this.save();
       return { wallet: await this.walletView(who), txHash };
     });
+  }
+
+  isWalletGroup(groupId: string): boolean {
+    const group = this.findGroup(groupId);
+    if (group.walletOwned) return true;
+    return this.state.ledger.some(
+      (entry) => entry.groupId === groupId && entry.kind === "fund" && entry.counterparty === group.employer,
+    );
   }
 
   myGroups(address: string): GroupView[] {
@@ -535,7 +562,11 @@ export class RabaService {
       if (typeof amountBaseUnits !== "bigint" || amountBaseUnits <= 0n) {
         throw new DomainError("The funding amount must be more than zero.");
       }
-      if (group.walletOwned) {
+      const walletFunding =
+        group.walletOwned ||
+        (funder === group.employer && funder.startsWith("ckt1") && group.name !== "Demo crew");
+      if (walletFunding) {
+        group.walletOwned = true;
         if (funder !== group.employer) {
           throw new DomainError("Only the group owner can fund this group from wallet TUSD.", 403);
         }
@@ -1142,8 +1173,19 @@ export class RabaService {
   // ---- reads ----
 
   payslips(groupId: string): Payslip[] {
-    this.findGroup(groupId);
-    return this.state.payslips.filter((slip) => slip.groupId === groupId);
+    const group = this.findGroup(groupId);
+    const order = new Map(group.people.map((person, i) => [person.id, i]));
+    // Deterministic reading order: latest payday first, people in group
+    // order inside it, runner tip last. Payment timestamps differ per
+    // person, so time order alone dumps mixed periods on the page.
+    return this.state.payslips
+      .filter((slip) => slip.groupId === groupId)
+      .sort((a, b) => {
+        if (b.period !== a.period) return b.period - a.period;
+        const rank = (slip: Payslip) =>
+          slip.kind === "tip" ? Number.MAX_SAFE_INTEGER : (order.get(slip.personId ?? "") ?? order.size);
+        return rank(a) - rank(b) || a.timestamp - b.timestamp;
+      });
   }
 
   isOurs(group: Group, runner: string): boolean {
@@ -1159,9 +1201,9 @@ export class RabaService {
 
   proof(groupId: string): ProofData {
     const group = this.findGroup(groupId);
-    const ledger = this.state.ledger.filter(
-      (entry) => entry.groupId === groupId,
-    );
+    const ledger = this.state.ledger
+      .filter((entry) => entry.groupId === groupId)
+      .sort((a, b) => (b.period ?? -1) - (a.period ?? -1) || b.timestamp - a.timestamp);
     const sum = (kinds: LedgerKind[]) =>
       ledger
         .filter((entry) => kinds.includes(entry.kind))

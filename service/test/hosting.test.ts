@@ -258,6 +258,24 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
   );
   assert.equal(justDue.action, "topup");
 
+  // Stale receiver node or a full payday held: reseed clean.
+  assert.equal(
+    host.planDemoRunway(
+      [group({ people: [{ payeeNodePubkey: "02old" }] })],
+      employer,
+      "02new",
+    ).action,
+    "reseed",
+  );
+  assert.equal(
+    host.planDemoRunway([group({ totalHeldBaseUnits: "2800000000" })], employer).action,
+    "reseed",
+  );
+  assert.equal(
+    host.planDemoRunway([group({ employer: "cktoldpayer" })], employer).action,
+    "reseed",
+  );
+
   // Latest demo group wins over an older empty one.
   const mixed = host.planDemoRunway(
     [

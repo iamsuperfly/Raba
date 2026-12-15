@@ -112,7 +112,33 @@ test("missed periods are paid oldest first, one period per run", async () => {
     .payslips(id)
     .filter((s) => s.kind === "person")
     .map((s) => s.period);
-  assert.deepEqual(periods, [0, 0, 1, 1, 2, 2, 3, 3]);
+  assert.deepEqual(periods, [3, 3, 2, 2, 1, 1, 0, 0]);
+});
+
+test("payslips read latest payday first, people in group order, tip last", async () => {
+  const ctx = setup();
+  const id = await fundedGroup(ctx);
+  await ctx.service.runPayday(id, RUNNER);
+  ctx.advance(3600 * 1000);
+  await ctx.service.runPayday(id, RUNNER);
+  assert.deepEqual(
+    ctx.service.payslips(id).map((s) => `${s.period}:${s.kind === "tip" ? "tip" : s.personName}`),
+    ["1:Ada", "1:Bola", "1:tip", "0:Ada", "0:Bola", "0:tip"],
+  );
+});
+
+test("committed balance syncs from group funding records", async () => {
+  const ctx = setup();
+  const employer = "ckt1qrejnmlar3r452tcg57gvq8patctcgy8acync0hxfnyka35ywafvkqgjasqvyszp4y9sap8k7lsw8el49tz4w89lqqxcnn2n";
+  const view = ctx.service.createGroup(groupInput({ employer, walletOwned: false }));
+  const wallet = ctx.service.walletAccount(employer);
+  wallet.balanceBaseUnits = 10001n * RUSD;
+  wallet.totalClaimedBaseUnits = 10001n * RUSD;
+  wallet.spentBaseUnits = 0n;
+  await ctx.service.fund(view.group.id, employer, 1500n * RUSD);
+  const after = await ctx.service.walletView(employer);
+  assert.equal(after.spentBaseUnits, 1500n * RUSD);
+  assert.equal(ctx.service.getGroup(view.group.id).group.walletOwned, true);
 });
 
 test("a failed payment is held, everyone else is paid, only that person can claim", async () => {

@@ -399,17 +399,34 @@ function bigIntField(value) {
 //   stale line. Close the empty group, seed a fresh one.
 // - topup: runway below the floor. Fund back to the target runway.
 // - none: runway is healthy. Channel must still cover the balance.
-export function planDemoRunway(groups, employerAddress) {
+export function planDemoRunway(groups, employerAddress, receiverPubkey) {
   const demoGroups = (Array.isArray(groups) ? groups : [])
-    .filter(
-      (group) => group.name === DEMO.name && group.employer === employerAddress,
-    )
+    .filter((group) => group.name === DEMO.name)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
   const latest = demoGroups[0];
   if (!latest || latest.closed) {
     return {
       action: "seed",
       groupId: null,
+      topUpBaseUnits: 0n,
+      requiredChannelLocalBaseUnits: DEMO.fundBaseUnits,
+    };
+  }
+  // Stale demo from an earlier boot: payer or receiver node changed
+  // under persistent state, so people point at a node that no longer
+  // exists and every payday holds with no path. Reseed clean. Held
+  // reaching a full payday of people money means delivery is broken
+  // the same way, held shares never retry on their own.
+  const staleNode =
+    latest.employer !== employerAddress ||
+    (receiverPubkey &&
+      Array.isArray(latest.people) &&
+      latest.people.some((person) => person.payeeNodePubkey !== receiverPubkey));
+  const held = bigIntField(latest.totalHeldBaseUnits);
+  if (staleNode || held >= 350_000_000n) {
+    return {
+      action: "reseed",
+      groupId: latest.id,
       topUpBaseUnits: 0n,
       requiredChannelLocalBaseUnits: DEMO.fundBaseUnits,
     };

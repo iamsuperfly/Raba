@@ -423,10 +423,11 @@ async function ensureDemoGroup(payerAddress, receiverInfo, plan) {
     return;
   }
   if (plan.action === "reseed") {
+    const existing = (await listGroups()).find((g) => g.id === plan.groupId);
     const closed = await fetchJson(`${base}/groups/${plan.groupId}/close`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ employer: payerAddress }),
+      body: JSON.stringify({ employer: existing?.employer ?? payerAddress }),
     });
     if (!closed.ok) {
       throw new Error(
@@ -487,7 +488,7 @@ async function setupOnce(payerKey) {
   // for the new balance, so the group never promises more than the
   // channel can actually pay.
   await ensureCkb("Payer treasury", payerAddress, payerInfo.default_funding_lock_script);
-  const plan = planDemoRunway(await listGroups(), payerAddress);
+  const plan = planDemoRunway(await listGroups(), payerAddress, receiverInfo.pubkey);
   const channels = (await fnnRpc(payerRpc, "list_channels")).channels ?? [];
   const channelLocal = demoChannelLocalTotal(channels, receiverInfo.pubkey, asset.typeScript);
   log(

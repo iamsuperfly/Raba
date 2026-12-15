@@ -295,7 +295,7 @@ export function createHttpServer(
     body: Body,
   ) => {
     const group = service.getGroup(groupId).group;
-    if (group.walletOwned) {
+    if (service.isWalletGroup(groupId)) {
       await signed(action, address, details, body);
     } else if (!isLoopback(request)) {
       throw new DomainError(
@@ -419,7 +419,7 @@ export function createHttpServer(
               ? body.periodSeconds
               : Number(body.periodSeconds);
           const employer = employerOf(request, body);
-          const walletOwned = !isLoopback(request);
+          const walletOwned = readAuth(body) !== undefined;
           if (walletOwned) {
             await signed("create-group", employer, [
               `Name: ${text(body, "name") ?? ""}`,

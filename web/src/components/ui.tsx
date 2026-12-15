@@ -306,6 +306,88 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
   );
 }
 
+/*
+  Payslips grouped by payday, latest first. Inside a payday, people keep
+  group order and the runner tip sits last, whatever time each payment
+  landed. Older paydays stay behind Show older so the page reads in order
+  instead of dumping every period at once.
+*/
+export function orderPayslips(slips: Payslip[], peopleIds: string[]): Payslip[] {
+  const order = new Map(peopleIds.map((id, i) => [id, i]));
+  const rank = (s: Payslip) =>
+    s.kind === "tip" || s.personName === "Runner tip"
+      ? Number.MAX_SAFE_INTEGER
+      : (order.get(s.personId) ?? order.size);
+  return [...slips].sort(
+    (a, b) =>
+      b.periodIndex - a.periodIndex ||
+      rank(a) - rank(b) ||
+      a.personName.localeCompare(b.personName),
+  );
+}
+
+export function PayslipPeriods({
+  slips,
+  peopleIds,
+  animate = false,
+}: {
+  slips: Payslip[];
+  peopleIds: string[];
+  animate?: boolean;
+}) {
+  const [shownPeriods, setShownPeriods] = React.useState(3);
+  const ordered = orderPayslips(slips, peopleIds);
+  const periods: { period: number; slips: Payslip[] }[] = [];
+  for (const slip of ordered) {
+    const last = periods[periods.length - 1];
+    if (last && last.period === slip.periodIndex) last.slips.push(slip);
+    else periods.push({ period: slip.periodIndex, slips: [slip] });
+  }
+  const visible = periods.slice(0, shownPeriods);
+  const older = periods.length - visible.length;
+  return (
+    <div className="mt-6 space-y-8">
+      {visible.map(({ period, slips: periodSlips }) => {
+        const total = periodSlips.reduce((sum, s) => sum + s.amountCents, 0);
+        const held = periodSlips.filter((s) => s.status === "held").length;
+        const date = periodSlips.reduce((min, s) => (s.at < min ? s.at : min), periodSlips[0].at);
+        const state = held
+          ? `${held} held safe to claim`
+          : periodSlips.every((s) => s.status === "claimed")
+            ? "All claimed"
+            : "All paid";
+        return (
+          <section key={period} aria-label={`Payday ${period} payslips`}>
+            <div className="box flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+              <h3 className="text-[15px] font-extrabold uppercase tracking-[0.04em] text-pine-ink">
+                Payday #{period}
+              </h3>
+              <span className="text-sm text-pine-ink/65">{dateTime(date)}</span>
+              <span className="font-mono text-sm font-bold text-pine">
+                {rusd(total)} {ASSET} total
+              </span>
+              <span className="text-sm font-semibold text-pine-ink/75">{state}</span>
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {periodSlips.map((s, i) => (
+                <PayslipCard key={s.id} slip={s} animate={animate} index={i} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+      {older > 0 && (
+        <button
+          onClick={() => setShownPeriods((n) => n + 3)}
+          className="press border-2 border-pine-ink bg-white px-5 py-2.5 text-sm font-bold text-pine shadow-[4px_4px_0_0_var(--color-pine-ink)] hover:bg-pine hover:text-cream"
+        >
+          Show older paydays ({older} more)
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Field({
   label,
   hint,

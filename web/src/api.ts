@@ -50,6 +50,7 @@ export interface Group {
 }
 
 export interface Payslip {
+  kind: "person" | "tip";
   id: string;
   groupId: string;
   personId: string;
@@ -479,6 +480,7 @@ function mapGroup(g: ServiceGroup, payslips: ServicePayslip[] = []): Group {
 function mapPayslip(slip: ServicePayslip, group?: ServiceGroup): Payslip {
   const person = group?.people.find((p) => p.id === slip.personId);
   return {
+    kind: slip.kind,
     id: slip.id,
     groupId: slip.groupId,
     personId: slip.personId ?? "",
@@ -1377,6 +1379,7 @@ function seedDemo(): DemoGroup[] {
   const lastAt = new Date(now - 2 * 60_000).toISOString();
   const runner = "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqrunner1";
   const payslips: Payslip[] = people.map((p, i) => ({
+    kind: "person" as const,
     id: `slip-seed-${i}`,
     groupId: "demo",
     personId: p.id,
@@ -1590,6 +1593,7 @@ const demo = {
     for (const p of g.people.filter((x) => x.active)) {
       const held = p.id === "p-ibrahim";
       const slip: Payslip = {
+        kind: "person",
         id: uid("slip"),
         groupId: g.id,
         personId: p.id,
@@ -1619,6 +1623,13 @@ const demo = {
       });
     }
     if (g.runnerTipCents > 0) {
+      const tipSlip: Payslip = {
+        kind: "tip", id: uid("slip"), groupId: g.id, personId: "", personName: "Runner tip",
+        address: runner, periodIndex: g.periodIndex, amountCents: g.runnerTipCents,
+        status: "paid", at, paymentHash: hash(), explorerUrl: null, runnerAddress: runner,
+      };
+      slips.push(tipSlip);
+      g.payslips.push(tipSlip);
       g.balanceCents -= g.runnerTipCents;
       g.tipPaidCents += g.runnerTipCents;
       g.ledger.push({ id: uid("led"), at, kind: "tip", amountCents: g.runnerTipCents, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: runner, runnerKind: "outside", note: "Runner tip" });
@@ -1637,6 +1648,7 @@ const demo = {
     g.balanceCents -= amount;
     g.paidCents += amount;
     const slip: Payslip = {
+      kind: "person",
       id: uid("slip"), groupId: g.id, personId: p.id, personName: p.name, address: p.address,
       periodIndex: g.periodIndex, amountCents: amount, status: "claimed",
       at: new Date().toISOString(), paymentHash: hash(), explorerUrl: null, runnerAddress: null,

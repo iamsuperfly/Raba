@@ -1,10 +1,18 @@
 import React from "react";
 import { api, type Group, type HeldSlip, type WalletInfo } from "../api";
 import { Countdown, Notice, PrimaryButton, Stamp, go } from "../components/ui";
-import { ASSET, periodLabel, rusd } from "../lib";
+import { ASSET, periodLabel, rusd, shortAddress } from "../lib";
 import { useWallet } from "../wallet";
 
-export function ClaimPanel() {
+export function ClaimPanel({
+  groupsCount,
+  heldCount,
+  heldCents,
+}: {
+  groupsCount?: number;
+  heldCount?: number;
+  heldCents?: number;
+} = {}) {
   const wallet = useWallet();
   const [info, setInfo] = React.useState<WalletInfo | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -65,10 +73,36 @@ export function ClaimPanel() {
         {info ? `${rusd(info.balanceCents)} ${ASSET}` : "Claim test dollars"}
       </h2>
       {info && (
-        <p className="mt-1 text-sm font-bold text-pine">
-          On chain {rusd(info.onChainCents)} {ASSET}, already committed to groups{" "}
-          {rusd(info.spentCents)} {ASSET}, available above.
-        </p>
+        <dl className="mt-4 grid grid-cols-2 gap-px border-2 border-pine-ink bg-pine-ink text-sm">
+          {[
+            ["Wallet", shortAddress(wallet.address)],
+            ["On chain", `${rusd(info.onChainCents)} ${ASSET}`],
+            ["Committed to groups", `${rusd(info.spentCents)} ${ASSET}`],
+            ["Available to fund", `${rusd(info.balanceCents)} ${ASSET}`],
+            ["My groups", groupsCount === undefined ? "See below" : String(groupsCount)],
+            [
+              "Held to claim",
+              heldCount === undefined
+                ? "See held panel"
+                : `${heldCount} (${rusd(heldCents ?? 0)} ${ASSET})`,
+            ],
+            [
+              "Next claim",
+              info.canClaim
+                ? "Available now"
+                : info.nextClaimAt
+                  ? new Date(info.nextClaimAt).toLocaleString()
+                  : "Available now",
+            ],
+          ].map(([label, value]) => (
+            <div key={label} className="bg-cream px-3 py-2">
+              <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-pine">{label}</dt>
+              <dd className="mt-0.5 break-all font-mono font-bold text-pine-ink" title={label === "Wallet" ? (wallet.address ?? undefined) : undefined}>
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
       )}
       <p className="mt-2 leading-relaxed text-pine-ink/75">
         Wallet {ASSET} balance on chain, read live from your wallet cells, minus {ASSET} already
@@ -192,7 +226,11 @@ export default function MyGroups() {
         </p>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
-          <ClaimPanel />
+          <ClaimPanel
+            groupsCount={groups.length}
+            heldCount={held.length}
+            heldCents={held.reduce((sum, slip) => sum + slip.amountCents, 0)}
+          />
           <section className="border-2 border-pine-ink bg-pine p-5 text-cream shadow-[6px_6px_0_#02120b]">
             <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
               Held for you

@@ -1,6 +1,6 @@
 import React from "react";
 import { api, type Group, type Payslip } from "../api";
-import { Countdown, GhostButton, Notice, PayslipCard, Stamp, go } from "../components/ui";
+import { Countdown, GhostButton, Notice, PayslipCard, Stamp, go, orderPayslips } from "../components/ui";
 import { ASSET, countdownParts, periodLabel, rusd, shortAddress, useNow } from "../lib";
 import { useWallet } from "../wallet";
 
@@ -67,7 +67,7 @@ export default function Home() {
   };
 
   const lastPeriod = payslips.length ? Math.max(...payslips.map((s) => s.periodIndex)) : 0;
-  const lastSlips = payslips.filter((s) => s.periodIndex === lastPeriod && s.status !== "claimed");
+  const lastSlips = orderPayslips(payslips.filter((s) => s.periodIndex === lastPeriod && s.status !== "claimed"), group?.people.map((person) => person.id) ?? []);
   const due = group ? countdownParts(group.nextPaydayAt, now).due && group.status === "open" : false;
 
   return (
@@ -206,7 +206,7 @@ export default function Home() {
         <section className="mx-auto max-w-[1240px] px-4 pb-10">
           <div className="box flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <h2 className="text-[15px] font-extrabold uppercase tracking-[0.04em] text-pine-ink">
-              Last payday, payslip by payslip
+              Last payday #{lastPeriod}, payslip by payslip
             </h2>
             <button
               onClick={() => group && go(`/proof/${group.id}`)}

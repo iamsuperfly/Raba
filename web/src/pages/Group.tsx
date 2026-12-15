@@ -1,7 +1,7 @@
 import React from "react";
 import { api, type Group as GroupT, type Payslip } from "../api";
 import {
-  Countdown, Field, GhostButton, GroupFacts, Notice, PayslipCard, PrimaryButton, Stamp, go, inputCls,
+  Countdown, Field, GhostButton, GroupFacts, Notice, PayslipPeriods, PrimaryButton, Stamp, go, inputCls,
 } from "../components/ui";
 import { ASSET, countdownParts, dateTime, parseRUSD, periodLabel, rusd, shortAddress, useNow } from "../lib";
 import { useWallet } from "../wallet";
@@ -63,7 +63,7 @@ export default function GroupPage({ id }: { id: string }) {
   const isEmployer = !!wallet.address && wallet.address === group.employerAddress;
   const due = countdownParts(group.nextPaydayAt, now).due && group.status === "open";
   const mySlips = wallet.address ? payslips.filter((s) => s.address === wallet.address) : [];
-  const shownSlips = [...(slipTab === "mine" ? mySlips : payslips)].sort((a, b) => b.at.localeCompare(a.at));
+  const shownSlips = slipTab === "mine" ? mySlips : payslips;
 
   const run = () =>
     act(async () => {
@@ -537,11 +537,12 @@ export default function GroupPage({ id }: { id: string }) {
                 : "No payday has run yet. Payslips appear here the moment one does."}
             </p>
           ) : (
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {shownSlips.map((s, i) => (
-                <PayslipCard key={`${slipTab}-${s.id}`} slip={s} animate={justRan} index={i} />
-              ))}
-            </div>
+            <PayslipPeriods
+              key={slipTab}
+              slips={shownSlips}
+              peopleIds={group.people.map((person) => person.id)}
+              animate={justRan}
+            />
           )}
         </section>
       </div>
