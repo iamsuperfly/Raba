@@ -82,3 +82,33 @@ server.listen(port, () => {
   console.log(`Raba payday service listening on port ${port}. Data dir: ${dataDir}`);
   if (staticDir) console.log(`Serving the web app from ${staticDir}.`);
 });
+
+// Automatic payday runner: check due groups every minute and run them.
+// Manual Run payday stays available for anyone and earns that runner
+// the tip. RABA_AUTO_RUN_INTERVAL_MS overrides the minute for local
+// checks; 0 turns the checker off.
+const autoIntervalMs = Number(process.env.RABA_AUTO_RUN_INTERVAL_MS ?? 60_000);
+if (autoIntervalMs > 0) {
+  let autoRunning = false;
+  const tick = async () => {
+    if (autoRunning) return;
+    autoRunning = true;
+    try {
+      const results = await service.autoRunDue();
+      for (const result of results) {
+        console.log(
+          `Auto-run payday: group ${result.view.group.name}, period ${result.run.period + 1}, ${result.run.paidCount} paid, ${result.run.heldCount} held.`,
+        );
+      }
+    } catch (error) {
+      console.log(
+        `Auto-run check failed: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+    } finally {
+      autoRunning = false;
+    }
+  };
+  setTimeout(() => void tick(), 5_000).unref?.();
+  setInterval(() => void tick(), autoIntervalMs).unref?.();
+  console.log(`Automatic payday runner checks due groups every ${autoIntervalMs} ms.`);
+}

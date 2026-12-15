@@ -32,6 +32,8 @@ export default function GroupPage({ id }: { id: string }) {
 
   React.useEffect(() => {
     load().catch(() => setMessage({ kind: "plain", text: "This group could not be loaded." }));
+    const timer = setInterval(() => void load().catch(() => undefined), 10_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const act = async (fn: () => Promise<string>) => {
@@ -103,13 +105,15 @@ export default function GroupPage({ id }: { id: string }) {
               )}
               <p className="mt-2 text-sm text-cream/75">
                 {group.status === "open" && <>Next payday: {dateTime(group.nextPaydayAt)}. </>}
-                {group.lastPaydayAt && <>Last payday: {dateTime(group.lastPaydayAt)}.</>}
+                {group.lastPaydayAt && <>Last payday: {dateTime(group.lastPaydayAt)}. </>}
+                Auto-run {group.autoRun ? "on, pays itself" : "off, manual only"}.
+                {group.owedPeriods > 0 && <> {group.owedPeriods} period{group.owedPeriods === 1 ? "" : "s"} owed.</>}
               </p>
             </div>
             <div className="flex flex-col gap-5 lg:items-end">
               <dl className="grid w-full grid-cols-2 gap-4 sm:flex sm:w-auto sm:gap-10 lg:text-right">
                 <div>
-                  <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Balance covers</dt>
+                  <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Free balance covers</dt>
                   <dd className="whitespace-nowrap font-display text-[21px] font-black uppercase leading-tight sm:text-4xl">{group.runwayPaydays} paydays</dd>
                 </div>
                 <div>
@@ -120,13 +124,15 @@ export default function GroupPage({ id }: { id: string }) {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
               <button
                 onClick={run}
-                disabled={busy || group.status === "closed"}
+                disabled={busy || group.status === "closed" || !due}
                 className="press rounded-none bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-50"
               >
-                {busy ? "Working..." : "Run payday"}
+                {busy ? "Working..." : due ? "Run payday" : "Not due yet"}
               </button>
               <p className="max-w-[240px] text-sm leading-snug text-cream/75">
-                Runner tip {rusd(group.runnerTipCents)} {ASSET} goes to whoever runs it.
+                {group.autoRun
+                  ? `Auto-run pays itself, tip ${rusd(group.runnerTipCents)} ${ASSET} to the Raba service runner. Manual run earns you the tip.`
+                  : `Auto-run off. Runner tip ${rusd(group.runnerTipCents)} ${ASSET} goes to whoever runs it manually.`}
               </p>
               </div>
             </div>
@@ -265,11 +271,40 @@ export default function GroupPage({ id }: { id: string }) {
             <div className="space-y-5">
               {group.walletOwned && group.runwayPaydays < 3 && group.status === "open" && (
                 <Notice kind="plain">
-                  Runway under 3 paydays. Balance covers {group.runwayPaydays} paydays on the
-                  service, same in every browser. Top up from claimed {ASSET}. If a payday starts
+                  Free balance covers {group.runwayPaydays} future paydays beyond money owed or
+                  held, same in every browser. Top up from claimed {ASSET}. If a payday starts
                   short, shares are held and owed. No wallet is auto debited.
                 </Notice>
               )}
+              <div className="border border-pine-ink bg-white p-4">
+                <p className="text-sm font-bold text-pine-ink">
+                  Auto-run is {group.autoRun ? "on" : "off"}.
+                </p>
+                <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
+                  On: the service checks every minute and pays payday automatically when due,
+                  oldest owed period first. Tip goes to the Raba service runner. Off: payday only
+                  runs when someone presses Run payday manually and earns the tip.
+                </p>
+                <PrimaryButton
+                  className="mt-3 px-5 py-2 text-sm"
+                  disabled={busy || !isEmployer}
+                  onClick={() =>
+                    act(async () => {
+                      await api.setAutoRun(group.id, !group.autoRun, actor, wallet.signMessage);
+                      return group.autoRun
+                        ? "Auto-run paused. Payday now runs only when someone presses Run payday."
+                        : "Auto-run on. Payday will pay itself when due.";
+                    })
+                  }
+                >
+                  {group.autoRun ? "Pause auto-run" : "Turn auto-run on"}
+                </PrimaryButton>
+                {!isEmployer && (
+                  <p className="mt-2 text-[13px] text-pine-ink/65">
+                    Only the employer wallet can change auto-run, with a signature.
+                  </p>
+                )}
+              </div>
               {group.heldCents > 0 && isEmployer && (
                 <div className="border border-pine-ink bg-pine-mist p-4">
                   <p className="text-sm font-bold text-pine-ink">
@@ -304,7 +339,7 @@ export default function GroupPage({ id }: { id: string }) {
                         if (cents === null || cents <= 0) throw new Error("Enter an amount above zero.");
                         await api.fund(group.id, cents, actor, wallet.signMessage);
                         setFundAmt("");
-                        return `Funded ${rusd(cents)} ${ASSET}. The runway above is up to date.`;
+                        return `Funded ${rusd(cents)} ${ASSET}. Free balance covers is up to date above.`;
                       })
                     }
                   >

@@ -1,7 +1,7 @@
 # Raba payday service
 
 Scheduled payday on Fiber testnet. An employer sets up a group of people,
-funds it, and anyone can run payday when a period is due and earn a small
+funds it, payday runs automatically when a period is due, and anyone can also run it manually and earn a small
 runner tip. Amounts are in the group asset with 8 decimals, stored and
 sent as integer base units (1 unit = 100000000 base units). The live demo
 pays TUSD, Test Dollar, a self-issued test stablecoin deployed following
@@ -57,7 +57,7 @@ its own keys and this service only talks to its local RPC.
   stored too), and an amount per period. No duplicates, no zero amounts.
 - Payday repeats every period, from 60 seconds to 366 days, starting at
   the first payday time. The runner tip is 0 to 10 in the group asset, TUSD in the live demo.
-- Anyone can run payday once a period is due, named by wallet address
+- Auto-run checks due groups every minute and runs them, tip to the Raba service runner. Anyone can also run payday manually once a period is due, named by wallet address
   string, and earns the tip. Each person is paid exactly once per period,
   in the order they are stored. Missed periods are paid oldest first, one
   period per run call.
@@ -106,8 +106,8 @@ Employer only actions take the employer address from the
 | --- | --- | --- | --- |
 | `GET /health` | anyone | | `{ ok: true }` |
 | `POST /groups` | employer | `name`, `employer`, `people[]` (`name`, `payeeLabel`, `payeeNodePubkey`, `ckbAddress`, `invoice`, `amountBaseUnits`), `amountPerPersonBaseUnits` as a shared default, `periodSeconds`, `firstPaydayAt` (epoch ms or ISO), `runnerTipBaseUnits` | 201 group |
-| `GET /groups` | anyone | | list of groups with owed, free, runway |
-| `GET /groups/:id` | anyone | | one group with owed, free, runway, next payday |
+| `GET /groups` | anyone | | list of groups with owed periods, free balance covers, auto-run |
+| `GET /groups/:id` | anyone | | one group with owed periods, free balance covers, auto-run, next payday |
 | `POST /groups/:id/fund` | anyone | `from`, `amountBaseUnits` | group |
 | `POST /groups/:id/withdraw` | employer | `amountBaseUnits` | group |
 | `POST /groups/:id/people` | employer | one person | 201 group |
@@ -117,7 +117,8 @@ Employer only actions take the employer address from the
 | `POST /groups/:id/handover/start` | employer | `newEmployer` | group |
 | `POST /groups/:id/handover/cancel` | employer | | group |
 | `POST /groups/:id/handover/accept` | new employer | `newEmployer` | group |
-| `POST /groups/:id/run` | anyone | `runner` | run record with `ours` flag, payslips, group |
+| `POST /groups/:id/run` | anyone | `runner` | manual run, run record with `ours` and `auto` flags, payslips, group |
+| `POST /groups/:id/auto-run` | employer, signed for wallet groups | `enabled` | group with `autoRun` on or off |
 | `POST /groups/:id/claim` | the person or runner owed | `payslipId`, `claimant`, optional `nodePubkey`, `ckbAddress`, `invoice` for where to send it | payslip, group |
 | `GET /groups/:id/payslips` | anyone | | every payslip, tips included with `kind: "tip"` |
 | `GET /groups/:id/proof` | anyone | | totals, runs with `ours`, payslips, and the full ledger of every movement |

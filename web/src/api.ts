@@ -40,6 +40,8 @@ export interface Group {
   freeCents: number;
   totalPerPeriodCents: number;
   runwayPaydays: number;
+  autoRun: boolean;
+  owedPeriods: number;
   scheduleLocked: boolean;
   scheduleLockReason: string | null;
   createdAt: string;
@@ -294,6 +296,9 @@ interface ServiceGroup {
   owedBaseUnits: string;
   freeBaseUnits: string;
   runwayPeriods: string;
+  freeRunwayPeriods?: string;
+  owedPeriods?: number;
+  autoRun?: boolean;
   walletOwned?: boolean;
   closed: boolean;
   closedAt: number | null;
@@ -440,7 +445,9 @@ function mapGroup(g: ServiceGroup, payslips: ServicePayslip[] = []): Group {
     heldCents,
     freeCents: balanceCents - owedCents - heldCents,
     totalPerPeriodCents: baseUnitsToCents(g.periodTotalBaseUnits),
-    runwayPaydays: Number(BigInt(g.runwayPeriods)),
+    runwayPaydays: Number(BigInt(g.freeRunwayPeriods ?? g.runwayPeriods)),
+    autoRun: g.autoRun !== false,
+    owedPeriods: g.owedPeriods ?? g.unpaidStartedPeriods,
     scheduleLocked,
     scheduleLockReason: !scheduleLocked
       ? null
@@ -624,7 +631,14 @@ function mapProof(proof: ServiceProof): Proof {
         entry.kind === ledgerKindFor(slip) &&
         entry.amountBaseUnits === slip.amountBaseUnits &&
         (slip.status === "held" ||
-          (entry.paymentHash !== null && entry.paymentHash === slip.paymentHash)),
+          (entry.paymentHash !== null && entry.paymentHash === slip.paymentHash) ||
+          // Automatic run tip goes to the Raba service runner inside
+          // the service, so there is no external payment hash. The
+          // ledger record and amount still must match exactly.
+          (slip.kind === "tip" &&
+            slip.runner === "Raba service runner" &&
+            entry.paymentHash === null &&
+            slip.paymentHash === null)),
     ),
   );
 
@@ -849,6 +863,26 @@ export const api = {
       () => {
         throw new ApiError("Paying held shares needs the live Raba service.", "offline", 0);
       },
+    ),
+
+  setAutoRun: (id: string, enabled: boolean, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
+    call(
+      async () => {
+        const auth = await signedAuth(sign, "set-auto-run", actorAddress, [
+          `Group: ${id}`,
+          `AutoRun: ${enabled ? "on" : "off"}`,
+        ]);
+        const body = await request<{ group: ServiceGroup }>(
+          `/groups/${encodeURIComponent(id)}/auto-run`,
+          {
+            method: "POST",
+            headers: employerHeaders(actorAddress),
+            body: JSON.stringify({ auth, enabled }),
+          },
+        );
+        return { group: await mapGroupWithHeld(body.group) };
+      },
+      () => ({ group: demo.setAutoRun(id, enabled) }),
     ),
 
   listGroups: (): Promise<{ groups: Group[] }> =>
@@ -1382,6 +1416,8 @@ function seedDemo(): DemoGroup[] {
     freeCents: 0,
     totalPerPeriodCents: 0,
     runwayPaydays: 0,
+    autoRun: true,
+    owedPeriods: 0,
     scheduleLocked: false,
     scheduleLockReason: null,
     createdAt: new Date(now - 10 * 60_000).toISOString(),
@@ -1427,10 +1463,12 @@ const demo = {
       freeCents: 0,
       totalPerPeriodCents: 0,
       runwayPaydays: 0,
+      autoRun: true,
+      owedPeriods: 0,
       scheduleLocked: false,
       scheduleLockReason: null,
       createdAt: new Date().toISOString(),
-    walletOwned: false,
+      walletOwned: false,
       people: input.people.map((p) => ({ id: uid("person"), ...p, heldCents: 0, active: true })),
       payslips: [],
       ledger: [],
@@ -1441,6 +1479,11 @@ const demo = {
       periodIndex: 0,
     };
     demoGroups.unshift(refreshDerived(g));
+    return publicGroup(g);
+  },
+  setAutoRun: (id: string, enabled: boolean): Group => {
+    const g = findDemo(id);
+    g.autoRun = enabled;
     return publicGroup(g);
   },
   fund: (id: string, amountCents: number): Group => {

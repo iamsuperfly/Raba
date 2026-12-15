@@ -35,6 +35,10 @@ export default function Home() {
 
   React.useEffect(() => {
     load().catch(() => setMessage({ kind: "plain", text: "The group could not be loaded. Reload the page to try again." }));
+    // Poll so an automatic payday appears on its own when the
+    // countdown lands, payslips included, with no reload.
+    const timer = setInterval(() => void load().catch(() => undefined), 10_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const run = async () => {
@@ -80,8 +84,9 @@ export default function Home() {
               <span className="text-pine">runs itself.</span>
             </h1>
             <p className="mt-5 max-w-md text-lg leading-relaxed text-pine-ink/75">
-              Put your group and their amounts in once. Fund it. When payday lands, anyone can press
-              one button and everyone is paid, once, in order, with a payslip to prove it.
+              Put your group and their amounts in once. Fund it. Payday runs automatically when the
+              countdown lands, everyone paid once, in order, with a payslip to prove it. Anyone can
+              also run it manually and earn the runner tip.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <button
@@ -131,12 +136,16 @@ export default function Home() {
                     <Countdown targetIso={group.nextPaydayAt} big />
                   </div>
                   <div className="text-left sm:text-right">
-                    <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Balance covers</p>
+                    <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Free balance covers</p>
                     <p className="font-display text-4xl font-black uppercase leading-none">
                       {group.runwayPaydays} <span className="text-xl font-bold">paydays</span>
                     </p>
                     <p className="mt-1 font-mono text-sm text-cream/75">
                       {rusd(group.balanceCents)} {ASSET} in the group
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-cream/85">
+                      Auto-run {group.autoRun ? "on" : "off"}
+                      {group.owedPeriods > 0 ? ` · ${group.owedPeriods} period${group.owedPeriods === 1 ? "" : "s"} owed` : ""}
                     </p>
                   </div>
                 </div>
@@ -163,13 +172,16 @@ export default function Home() {
                 <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
                   <button
                     onClick={run}
-                    disabled={running}
+                    disabled={running || !due}
                     className="press shrink-0 whitespace-nowrap rounded-none bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-60"
                   >
-                    {running ? "Running payday..." : "Run payday"}
+                    {running ? "Running payday..." : due ? "Run payday" : "Not due yet"}
                   </button>
                   <p className="text-sm leading-snug text-cream/75">
-                    Anyone can run it. Runner tip {rusd(group.runnerTipCents)} {ASSET}.
+                    {group.autoRun
+                      ? "Auto-run is on, payday pays itself. Anyone can also run it manually for the tip"
+                      : "Auto-run is off. Anyone can run it manually"}{" "}
+                    {rusd(group.runnerTipCents)} {ASSET}.
                     {!wallet.address && " No wallet needed to look around."}
                   </p>
                   <button
@@ -216,7 +228,7 @@ export default function Home() {
           {[
             ["1. Set the group", "Names, wallet addresses or node identities, amounts, and how often payday lands. Two minutes or two weeks, your call."],
             ["2. Fund it once", "Money owed for the next payday is set aside. Held shares stay safe. Only the free balance can come back out."],
-            ["3. Anyone runs payday", "When the time lands, one press pays everyone once, in order. Press again and it is refused. Payslips prove the rest."],
+            ["3. Payday runs itself", "Auto-run pays everyone once, in order, when the time lands. Anyone can also run it manually for the tip. A second run is refused. Payslips prove the rest."],
           ].map(([title, body]) => (
             <article key={title} className="box">
               <h3 className="box-head text-pine-ink">{title}</h3>

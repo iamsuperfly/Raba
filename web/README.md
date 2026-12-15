@@ -18,8 +18,9 @@ and never falls back to demo data.
 Wallet connect is through CCC (`@ckb-ccc/connector-react`) on CKB testnet, JoyID Passkey first,
 MetaMask second and SubWallet when CCC offers it. The connected address is the actor identity:
 employer, runner, or claimant. Employer and claim actions sign a plain action message, checked
-by the service. My Groups lists own groups with countdown, balance, balance covers N paydays
-runway and held claims. Claim 10001 test TUSD once every 24 hours on Create or My Groups.
+by the service. My Groups lists own groups with countdown, auto-run state, owed periods,
+balance, free balance covers future paydays and held claims. Pages poll every 10 seconds so
+automatic paydays and payslips appear without reload. Claim 10001 test TUSD once every 24 hours on Create or My Groups.
 The demo payday needs no wallet. Every page is readable with no wallet connected.
 
 ## Service API contract (canonical) and web translation
@@ -77,7 +78,7 @@ Notes on individual calls:
 - Create needs an employer wallet address. With no wallet connected the client refuses in
   plain words before sending, because the service requires an employer and a made up employer
   would lock the real owner out of their own group.
-- Anyone can fund and anyone can run payday. With no wallet connected, fund sends
+- Payday auto-runs by default. Anyone can fund and anyone can run a due payday manually. With no wallet connected, fund sends
   `from: "web funder"` and run sends `runner: "web runner"`. On a real Fiber rail a tip for
   that name cannot be delivered and stays held under it, so connect a wallet to earn the tip.
 - Close is confirmed by typing the group name. The service close call takes no confirmation,
@@ -95,7 +96,7 @@ Notes on individual calls:
 
 Group: `{ id, name, employerAddress, pendingEmployerAddress, status, periodSeconds,
 nextPaydayAt, lastPaydayAt, runnerTipCents, balanceCents, owedCents, heldCents, freeCents,
-totalPerPeriodCents, runwayPaydays, scheduleLocked, scheduleLockReason, createdAt,
+totalPerPeriodCents, runwayPaydays, autoRun, owedPeriods, scheduleLocked, scheduleLockReason, createdAt,
 people: [{ id, name, address, amountCents, heldCents, active }] }`.
 
 How each field is derived from the service group:

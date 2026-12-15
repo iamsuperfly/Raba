@@ -107,9 +107,9 @@ export default function MyGroups() {
   const [error, setError] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (silent = false) => {
     if (!wallet.address) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const [mine, heldResult] = await Promise.all([
         api.myGroups(wallet.address),
@@ -126,6 +126,8 @@ export default function MyGroups() {
 
   React.useEffect(() => {
     void load();
+    const timer = setInterval(() => void load(true), 10_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const run = async (group: Group) => {
@@ -137,6 +139,20 @@ export default function MyGroups() {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Payday could not run.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const toggleAuto = async (group: Group) => {
+    if (!wallet.address) return;
+    setBusyId(group.id);
+    setError(null);
+    try {
+      await api.setAutoRun(group.id, !group.autoRun, wallet.address, wallet.signMessage);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Auto-run could not be changed.");
     } finally {
       setBusyId(null);
     }
@@ -164,8 +180,9 @@ export default function MyGroups() {
           Your payday, <span className="italic text-pine">your wallet.</span>
         </h1>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-pine-ink/75">
-          Balance covers N paydays is the group balance on the service divided by one payday cost.
-          It is the same in every browser. No money is pulled from your wallet automatically.
+          Payday runs automatically when the countdown lands. Free balance covers means future
+          paydays beyond money already owed or held, same in every browser. No money is pulled
+          from your wallet automatically.
         </p>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
@@ -247,7 +264,7 @@ export default function MyGroups() {
                   <dd className="font-mono font-black">{rusd(group.balanceCents)} {ASSET}</dd>
                 </div>
                 <div className="border border-pine-ink bg-cream p-3">
-                  <dt className="text-[11px] font-bold uppercase text-pine-ink/60">Covers</dt>
+                  <dt className="text-[11px] font-bold uppercase text-pine-ink/60">Free covers</dt>
                   <dd className="font-mono font-black">{group.runwayPaydays} paydays</dd>
                 </div>
                 <div className="border border-pine-ink bg-cream p-3">
@@ -255,16 +272,33 @@ export default function MyGroups() {
                   <dd className="font-mono font-black">{rusd(group.heldCents)} {ASSET}</dd>
                 </div>
               </dl>
+              <p className="mt-3 text-sm font-bold text-pine-ink">
+                Auto-run {group.autoRun ? "on, pays itself" : "off, manual only"} ·{" "}
+                {group.owedPeriods} period{group.owedPeriods === 1 ? "" : "s"} owed · next payday{" "}
+                {new Date(group.nextPaydayAt).toLocaleString()}
+              </p>
               {group.runwayPaydays < 3 && group.status === "open" && (
                 <p className="mt-3 border border-pine-ink bg-cream p-3 text-sm font-bold text-pine-ink">
-                  Runway under 3 paydays. Top up from claimed {ASSET} before balance runs out. If a
-                  payday starts short, shares are held and owed, never auto debited.
+                  Free balance covers under 3 future paydays. Top up from claimed {ASSET} before
+                  balance runs out. If a payday starts short, shares are held and owed, never auto
+                  debited.
                 </p>
               )}
               <div className="mt-4 flex flex-wrap gap-3">
-                <PrimaryButton onClick={() => void run(group)} disabled={busyId === group.id} className="px-5 py-2.5">
-                  {busyId === group.id ? "Running..." : "Run payday"}
+                <PrimaryButton
+                  onClick={() => void run(group)}
+                  disabled={busyId === group.id || group.owedPeriods === 0}
+                  className="px-5 py-2.5"
+                >
+                  {busyId === group.id ? "Running..." : group.owedPeriods > 0 ? "Run payday" : "Not due yet"}
                 </PrimaryButton>
+                <button
+                  onClick={() => void toggleAuto(group)}
+                  disabled={busyId === group.id}
+                  className="press border-2 border-pine-ink bg-cream px-5 py-2.5 font-bold text-pine-ink shadow-[4px_4px_0_#02120b] disabled:opacity-50"
+                >
+                  Auto-run {group.autoRun ? "on" : "off"}
+                </button>
                 <button
                   onClick={() => go(`/group/${group.id}`)}
                   className="press border-2 border-pine-ink bg-white px-5 py-2.5 font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"

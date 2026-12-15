@@ -10,7 +10,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
       <>
         <p>
           Raba is scheduled payday for a group. An employer lists 1 to 100 people and what each
-          person gets. The group is funded once. Every period, one press pays everyone their
+          person gets. The group is funded once. Every period, payday runs automatically and pays everyone their
           amount, once, in order, and leaves a payslip for each person.
         </p>
         <p>
@@ -26,10 +26,13 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Each group has a period, from 60 seconds to 366 days, and a next payday time. Before that
-          time, running payday is refused in plain words and nothing is signed. At or after that
-          time, anyone can run it: the employer, a person in the group, or a stranger. The runner
-          earns the runner tip the employer set, between 0 and 10 {ASSET}.
+          Each group has a period, from 60 seconds to 366 days, and a next payday time. Auto-run
+          is on by default: the service checks due groups every minute and runs payday itself,
+          oldest owed period first. The tip on an automatic run goes to the Raba service runner,
+          labelled plainly on the payslip. Anyone can also run a due payday manually, the
+          employer, a person in the group, or a stranger, and that manual runner earns the tip,
+          between 0 and 10 {ASSET}. The employer can pause auto-run with a wallet signature.
+          Before the due time, running payday is refused in plain words.
         </p>
         <p>
           One run pays one period. The next payday moves forward by one period, so pressing run a
@@ -57,9 +60,8 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
           Go to Create group. Name the group, add each person with a name, a wallet address or node
           identity, and an amount in {ASSET}. Pick a period or set your own in seconds. Set the first
           payday and the runner tip. Creating signs with your wallet. Then fund the group from
-          claimed balance in the employer panel. My Groups shows each countdown and balance
-          covers N paydays, the service balance divided by one payday cost, same in every
-          browser.
+          claimed balance in the employer panel. My Groups shows each countdown, auto-run on or off, owed periods, and free balance
+          covers N future paydays beyond money already owed or held, same in every browser.
         </p>
         <p>
           The demo payday on the home page needs no wallet and is separate from claimed money.
@@ -72,14 +74,15 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
   },
   {
     id: "run",
-    title: "Run payday",
+    title: "Automatic payday, manual backup",
     body: (
       <>
         <p>
-          Watch the countdown on the home page or the group page. When it lands, press Run payday.
-          Everyone is paid in order and payslips appear stamped PAID. Press it early, or press it
-          again right after, and you get a plain refusal with the reason. That refusal is the
-          product working: it is what stops double payment.
+          Watch the countdown on the home page or the group page. When it lands, auto-run pays
+          everyone in order within a minute and payslips appear stamped PAID, no press needed.
+          Run payday stays as a manual backup: if a period is due, anyone can press it and earn
+          the tip. The button is disabled when nothing is due, and a second run for the same
+          period is refused. That refusal is what stops double payment.
         </p>
         <p>
           Once a payday has started and is not paid yet, the people list locks. Nobody can change
@@ -109,7 +112,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         <p>The proof page re-runs its checks against the service data every time it loads:</p>
         <ul>
           <li>Everyone was paid once per payday, and paydays run in order.</li>
-          <li>Every payslip matches a payment record by hash and amount.</li>
+          <li>Every payslip matches a payment record by hash and amount. Automatic run tips to the service runner match by ledger record and amount, with no external hash.</li>
           <li>
             Every cent is accounted for: funded money equals paid plus held plus runner tips plus
             free balance plus money owed for the next payday.
@@ -149,7 +152,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         <li>Amounts are public. Anyone can see who is in a group and what each person is paid.</li>
         <li>Testnet {ASSET} has no real value. Payments prove the flow, not a salary.</li>
         <li>A group holds at most 100 people, and the shortest period is 60 seconds.</li>
-        <li>If the group balance runs out, payday cannot run until the employer funds it again.</li>
+        <li>If the group balance runs out, shares are held and owed until the employer tops up. No wallet is auto debited.</li>
       </ul>
     ),
   },
@@ -170,11 +173,11 @@ export default function Docs() {
           </h2>
           <ol className="stagger mt-5 grid gap-4 md:grid-cols-5">
             {[
-              "Open the home page. The live demo group is already there, counting down its 10 minute period, balance covering 20 paydays.",
-              "When the countdown lands, press Run payday. Everyone is paid, payslips stamped PAID.",
-              "Press Run payday again. It is refused. Nobody gets paid twice.",
+              "Open the home page. The live demo group is already there, counting down its 10 minute period, auto-run on, free balance covering future paydays.",
+              "When the countdown lands, auto-run pays everyone within a minute, payslips stamped PAID. Or press Run payday manually while due and earn the tip.",
+              "The Run button then reads Not due yet, and a second run for the same period is refused. Nobody gets paid twice.",
               "Open the proof page. Every check re-runs, every cent accounted for.",
-              "Create your own group with a 2 minute period and watch it pay.",
+              "Create your own group with a 2 minute period, fund it, and watch it pay itself. Pause auto-run in the employer panel if you want manual only.",
             ].map((step, i) => (
               <li key={step} className="card-lift rounded-none border border-cream/25 p-4">
                 <span className="font-display text-3xl font-black uppercase text-cream/60">{i + 1}</span>

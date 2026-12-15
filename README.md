@@ -4,34 +4,39 @@ Built by Superfly. Code: https://github.com/iamsuperfly/Raba
 Live app: https://raba-payday.vercel.app
 
 Payday that runs itself. An employer puts a group and their amounts in once,
-funds it, and when payday lands anyone can press one button and everyone is
-paid, once, in order, with a payslip to prove it.
+funds it, and payday runs automatically when it lands. Everyone is paid,
+once, in order, with a payslip to prove it. Anyone can also run a due
+payday manually.
 
 Raba is scheduled payday on Fiber testnet (CKB testnet, Aggron). The live
 demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed
 following organiser guidance because the RUSD faucet is down. It is not
 RUSD and not USDC. Raba is RUSD ready when the faucet returns: the asset
-is config, with the same 8 decimals. The runner who presses Run payday
-earns a small tip, so payday does not wait for the employer to be online.
+is config, with the same 8 decimals. Auto-run is on by default: the service
+checks due groups every minute and runs payday itself, tip to the Raba
+service runner. Anyone who runs it manually earns the tip instead, so
+payday never waits for the employer to be online. The employer can pause
+auto-run with a wallet signature.
 
 ## The two minute judge path
 
 1. Open https://raba-payday.vercel.app . A live payday group is on the
    first screen, with its people,
-   amounts, countdown to the next payday, and how many paydays the balance
-   covers. No wallet is needed to look.
-2. Press Run payday. If a payday is due, everyone is paid and each payslip is
-   stamped PAID, or HELD if that share could not be delivered. If no payday
-   is due, Raba refuses in plain words and nothing is signed.
-3. Press it again. The same period can never be paid twice, and the refusal
-   says so.
+   amounts, countdown to the next payday, auto-run on, and how many future
+   paydays the free balance covers beyond money owed or held. No wallet is
+   needed to look.
+2. When the countdown lands, auto-run pays everyone within a minute and
+   payslips stamp PAID, or HELD if that share could not be delivered. If a
+   period is due, anyone can also press Run payday manually and earn the tip.
+3. The button then reads Not due yet. The same period can never be paid
+   twice, and a second run is refused in plain words.
 4. Open the proof page. It re-checks the group: everyone paid once and in
    order, every payslip matches a payment record, every cent is accounted
    for, and a second run right now would be refused. The ledger lists every
    movement, and runners are marked ours or outside.
 5. Create your own group. The demo group runs every 10 minutes and its
-   balance covers 20 paydays. For your own group you can pick a short
-   2 minute period, fund it, and watch it pay.
+   free balance covers future paydays. For your own group you can pick a
+   short 2 minute period, fund it, and watch it pay itself.
 
 ## What is working, proven on Fiber testnet
 
@@ -93,11 +98,13 @@ The Raba node address on CKB testnet is
   once per period, missed periods oldest first, held shares, owed money that
   the employer cannot withdraw, free balance withdrawal only, people changes
   only between paydays, close with started paydays still running, and
-  two-step employer handover. It pays through a local Fiber node (fnn)
-  JSON-RPC endpoint. 53 tests cover the rules, including concurrent runs.
+  two-step employer handover, and the automatic runner that checks due
+  groups every minute. It pays through a local Fiber node (fnn) JSON-RPC
+  endpoint. 56 tests cover the rules, including auto-run and concurrent runs.
 - `web/` is the app: home with the live group, create group, group page with
-  employer panel and payslips, My Groups with countdowns and balance
-  covers N paydays runway, proof page, docs. Wallet connect is JoyID
+  employer panel with auto-run toggle and payslips, My Groups with
+  countdowns, auto-run state, owed periods and free balance covers,
+  proof page, docs. Wallet connect is JoyID
   Passkey first, MetaMask second and SubWallet when CCC offers it, on CKB
   testnet. The demo payday needs no wallet and stands alone. Every page is
   readable with no wallet connected. If the service is unreachable the app
@@ -216,9 +223,11 @@ the Render service, with no serverless functions.
 
 - 1 to 100 people per group, period from 60 seconds to 366 days, runner tip
   0 to 10 in the group asset: TUSD in the live demo, RUSD when it returns.
-- Anyone can run a due payday and earn the tip. Each person is paid exactly
-  once per period, in order. Missed periods are paid oldest first, one per
-  run.
+- Payday runs automatically by default, checked every minute, tip to the
+  Raba service runner. Anyone can also run a due payday manually and earn
+  the tip. Employer can pause auto-run with a signature. Each person is
+  paid exactly once per period, in order. Missed periods are paid oldest
+  first.
 - A failed share is held for that person only to claim. Everyone else is
   still paid.
 - Owed money for a started period cannot be withdrawn. Only free balance

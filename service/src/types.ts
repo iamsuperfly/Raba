@@ -9,6 +9,10 @@ export const MAX_PERIOD_SECONDS = 366 * 24 * 60 * 60;
 export const MAX_RUNNER_TIP_BASE_UNITS = 10n * BASE_UNITS_PER_RUSD;
 export const TEST_DOLLAR_CLAIM_BASE_UNITS = 10001n * BASE_UNITS_PER_RUSD;
 export const TEST_DOLLAR_CLAIM_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+// Runner identity for automatic runs. Plain label, not a wallet address:
+// the tip on an automatic run goes to the Raba service runner and is
+// recorded as paid to the service, never held for a visitor to claim.
+export const SERVICE_RUNNER = "Raba service runner";
 
 export interface Person {
   id: string;
@@ -39,6 +43,9 @@ export interface Group {
   maxPeriods?: number;
   createdAt: number;
   walletOwned?: boolean;
+  // Automatic payday. Undefined means on, so groups created before
+  // auto-run existed also run themselves. Employer can pause it.
+  autoRun?: boolean;
 }
 
 export type PayslipStatus = "paid" | "held" | "claimed";
@@ -73,6 +80,9 @@ export interface RunRecord {
   heldCount: number;
   tipBaseUnits: bigint;
   tipStatus: "paid" | "held" | "none";
+  // True when the service auto-runner ran this payday. Manual runs by
+  // anyone stay possible and earn the tip for that runner.
+  auto?: boolean;
   timestamp: number;
 }
 

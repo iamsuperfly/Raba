@@ -532,3 +532,52 @@ test("a rail that throws holds the share instead of losing it", async () => {
   assert.equal(held?.personName, "Ada");
   assert.equal(result.view.freeBaseUnits, 100n * RUSD - 11n * RUSD / 2n);
 });
+
+test("auto-run pays due groups automatically, tip to service runner, exactly once", async () => {
+  const ctx = setup();
+  const id = await fundedGroup(ctx);
+  assert.equal(ctx.service.getGroup(id).group.autoRun, true);
+  const results = await ctx.service.autoRunDue();
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.run.auto, true);
+  assert.equal(results[0]?.run.runner, "Raba service runner");
+  assert.equal(results[0]?.run.paidCount, 2);
+  const tip = results[0]?.payslips.find((s) => s.kind === "tip");
+  assert.equal(tip?.status, "paid");
+  assert.equal(tip?.personName, "Raba service runner");
+  // Second tick: nothing due, nobody paid twice.
+  assert.equal((await ctx.service.autoRunDue()).length, 0);
+  await assert.rejects(ctx.service.runPayday(id, RUNNER), /already been paid/);
+});
+
+test("auto-run clears missed periods oldest first and manual run still works when paused", async () => {
+  const ctx = setup();
+  const id = await fundedGroup(ctx);
+  ctx.advance(2 * 3600 * 1000);
+  const results = await ctx.service.autoRunDue();
+  assert.deepEqual(results.map((r) => r.run.period), [0, 1, 2]);
+  await ctx.service.setAutoRun(id, EMPLOYER, false);
+  ctx.advance(3600 * 1000);
+  assert.equal((await ctx.service.autoRunDue()).length, 0);
+  const manual = await ctx.service.runPayday(id, RUNNER);
+  assert.equal(manual.run.period, 3);
+  assert.equal(manual.run.auto, false);
+  assert.equal(manual.run.runner, RUNNER);
+  await assert.rejects(
+    ctx.service.setAutoRun(id, RUNNER, true),
+    /Only the employer/,
+  );
+});
+
+test("auto-run with insufficient balance holds shares owed, no auto debit", async () => {
+  const ctx = setup();
+  const view = ctx.service.createGroup(groupInput());
+  const id = view.group.id;
+  const results = await ctx.service.autoRunDue();
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.run.paidCount, 0);
+  assert.equal(results[0]?.run.heldCount, 2);
+  assert.equal(results[0]?.view.group.balanceBaseUnits, 0n);
+  assert.ok((results[0]?.view.totalHeldBaseUnits ?? 0n) > 0n);
+  assert.equal(ctx.service.heldFor("Raba service runner").length, 1);
+});

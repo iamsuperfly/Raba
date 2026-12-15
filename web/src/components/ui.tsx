@@ -395,7 +395,9 @@ export function GroupFacts({ group }: { group: Group }) {
     ["Owed next payday", `${rusd(group.owedCents)} ${ASSET}`],
     ["Held for people", `${rusd(group.heldCents)} ${ASSET}`],
     ["Free to withdraw", `${rusd(Math.max(0, group.freeCents))} ${ASSET}`],
-    ["Runway", group.runwayPaydays === 1 ? "1 payday covered" : `${group.runwayPaydays} paydays covered`],
+    ["Free balance covers", group.runwayPaydays === 1 ? "1 future payday" : `${group.runwayPaydays} future paydays`],
+    ["Owed periods", group.owedPeriods === 1 ? "1 period owed" : `${group.owedPeriods} periods owed`],
+    ["Auto-run", group.autoRun ? "On, pays itself" : "Off, manual only"],
     ["Schedule", periodLabel(group.periodSeconds)],
   ];
   return (

@@ -73,6 +73,11 @@ export function groupJson(view: GroupView) {
     freeBaseUnits: view.freeBaseUnits.toString(),
     freeRUSD: formatRusd(view.freeBaseUnits),
     runwayPeriods: view.runwayPeriods.toString(),
+    // Plain aliases for the web app: free balance covers this many
+    // future paydays beyond money already owed or held.
+    freeRunwayPeriods: view.runwayPeriods.toString(),
+    owedPeriods: view.unpaidStartedPeriods,
+    autoRun: group.autoRun !== false,
     walletOwned: Boolean(group.walletOwned),
     closed: group.closed,
     closedAt: group.closedAt ?? null,
@@ -114,6 +119,7 @@ function runJson(run: RunRecord & { ours?: boolean }) {
     tipBaseUnits: run.tipBaseUnits.toString(),
     tipRUSD: formatRusd(run.tipBaseUnits),
     tipStatus: run.tipStatus,
+    auto: Boolean(run.auto),
     timestamp: run.timestamp,
   };
 }
@@ -415,6 +421,7 @@ export function createHttpServer(
             periodSeconds,
             firstPaydayAt: firstPaydayAt(body),
             runnerTipBaseUnits: readAmount(body, "runnerTip", false) ?? 0n,
+            autoRun: body.autoRun !== false,
           });
           return send(response, 201, { group: groupJson(view) });
         }
@@ -536,6 +543,12 @@ export function createHttpServer(
           payslips: paid.map(payslipJson),
           group: groupJson(service.getGroup(groupId)),
         });
+      }
+      if (action === "auto-run" && method === "POST") {
+        const enabled = body.enabled !== false;
+        await guardEmployer(request, "set-auto-run", groupId, employerOf(request, body), [`Group: ${groupId}`, `AutoRun: ${enabled ? "on" : "off"}`], body);
+        const view = await service.setAutoRun(groupId, employerOf(request, body), enabled);
+        return send(response, 200, { group: groupJson(view) });
       }
       if (action === "run" && method === "POST") {
         const result = await service.runPayday(

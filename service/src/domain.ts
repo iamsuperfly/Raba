@@ -4,7 +4,10 @@
 //
 // Plain rules enforced here:
 // - A group holds 1 to 100 people, each paid a set amount per period.
-// - Anyone can run payday once a period is due and earn the runner tip.
+// - Payday runs automatically: the service checks due groups every
+//   minute and runs them, oldest owed period first. Anyone can also
+//   run a due payday manually and earn the runner tip. On an automatic
+//   run the tip goes to the Raba service runner, labelled plainly.
 // - Each person is paid exactly once per period, in stored order.
 //   Missed periods are paid oldest first, one period per run call.
 // - The period counter advances before any payment is attempted, so a
@@ -38,6 +41,7 @@ import {
   MAX_RUNNER_TIP_BASE_UNITS,
   MIN_PERIOD_SECONDS,
   TEST_DOLLAR_CLAIM_BASE_UNITS,
+  SERVICE_RUNNER,
   TEST_DOLLAR_CLAIM_COOLDOWN_MS,
   type Group,
   type LedgerEntry,
@@ -62,6 +66,7 @@ export interface CreateGroupInput {
   name?: string;
   employer: string;
   walletOwned?: boolean;
+  autoRun?: boolean;
   people: PersonInput[];
   periodSeconds: number;
   firstPaydayAt: number;
@@ -446,6 +451,7 @@ export class RabaService {
       closed: false,
       createdAt: this.clock(),
       walletOwned: Boolean(input.walletOwned),
+      autoRun: input.autoRun !== false,
     };
     this.state.groups.push(group);
     this.save();
@@ -712,6 +718,24 @@ export class RabaService {
     });
   }
 
+  autoRunEnabled(group: Group): boolean {
+    return group.autoRun !== false;
+  }
+
+  async setAutoRun(
+    groupId: string,
+    employer: string,
+    enabled: boolean,
+  ): Promise<GroupView> {
+    return this.withLock(groupId, async () => {
+      const group = this.findGroup(groupId);
+      this.requireEmployer(group, employer);
+      group.autoRun = Boolean(enabled);
+      this.save();
+      return this.view(group);
+    });
+  }
+
   // ---- payday ----
 
   // A rail that throws is treated the same as a rail that says no: the
@@ -741,6 +765,9 @@ export class RabaService {
 
   private async payout(group: Group, slip: Payslip, target: { nodePubkey?: string; ckbAddress?: string; invoice?: string }, description: string, idempotencyKey: string) {
     const address = target.ckbAddress;
+    if (address === SERVICE_RUNNER) {
+      return { ok: true as const, paymentHash: undefined, feeBaseUnits: 0n };
+    }
     if (address && address.startsWith("ckt1") && this.treasury && (group.walletOwned || slip.kind === "tip" || slip.claimableBy.includes(address))) {
       return this.treasuryPay(address, slip.amountBaseUnits, description);
     }
@@ -786,7 +813,7 @@ export class RabaService {
     });
   }
 
-  async runPayday(groupId: string, runner: string): Promise<RunResult> {
+  async runPayday(groupId: string, runner: string, options: { auto?: boolean } = {}): Promise<RunResult> {
     return this.withLock(groupId, async () => {
       const group = this.findGroup(groupId);
       const runnerAddress = requireText(
@@ -904,7 +931,9 @@ export class RabaService {
         tipSlip.attempts += 1;
         const tipResult = insufficient
           ? { ok: false as const, reason: "The group balance does not cover this payday yet. This tip is held and owed until the owner tops up." }
-          : group.walletOwned && runnerAddress.startsWith("ckt1") && this.treasury
+          : runnerAddress === SERVICE_RUNNER
+            ? { ok: true as const, paymentHash: undefined, feeBaseUnits: 0n }
+            : group.walletOwned && runnerAddress.startsWith("ckt1") && this.treasury
             ? await this.treasuryPay(runnerAddress, group.runnerTipBaseUnits, `Raba runner tip, ${group.name}, period ${period + 1}`)
             : await this.safePay({
                 to: targetForAddress(runnerAddress),
@@ -925,7 +954,9 @@ export class RabaService {
             "tip_paid",
             group.runnerTipBaseUnits,
             runnerAddress,
-            `Runner tip for period ${period + 1} paid.`,
+            runnerAddress === SERVICE_RUNNER
+              ? `Runner tip for period ${period + 1} paid to the Raba service runner (automatic run).`
+              : `Runner tip for period ${period + 1} paid.`,
             {
               period,
               payslipId: tipSlip.id,
@@ -954,12 +985,38 @@ export class RabaService {
         heldCount,
         tipBaseUnits: group.runnerTipBaseUnits,
         tipStatus,
+        auto: Boolean(options.auto),
         timestamp: this.clock(),
       };
       this.state.runs.push(run);
       this.save();
       return { run, payslips, view: this.view(group) };
     });
+  }
+
+  // Automatic runner. Called every minute by the server. Runs every
+  // due group with auto-run on, oldest owed period first, exactly once
+  // through the same runPayday rules as a manual run. Insufficient
+  // balance becomes held and owed, never an auto debit from any wallet.
+  // A cap per call keeps one tick bounded; the next tick continues.
+  async autoRunDue(maxRuns = 100): Promise<RunResult[]> {
+    const results: RunResult[] = [];
+    for (const group of [...this.state.groups]) {
+      while (results.length < maxRuns) {
+        const current = this.state.groups.find((item) => item.id === group.id);
+        if (!current || !this.autoRunEnabled(current)) break;
+        if (this.view(current).unpaidStartedPeriods === 0) break;
+        try {
+          results.push(
+            await this.runPayday(current.id, SERVICE_RUNNER, { auto: true }),
+          );
+        } catch {
+          break;
+        }
+      }
+      if (results.length >= maxRuns) break;
+    }
+    return results;
   }
 
   async claimHeld(
@@ -1036,6 +1093,7 @@ export class RabaService {
   }
 
   isOurs(group: Group, runner: string): boolean {
+    if (runner === SERVICE_RUNNER) return true;
     if (runner === group.employer) return true;
     return group.people.some(
       (person) =>

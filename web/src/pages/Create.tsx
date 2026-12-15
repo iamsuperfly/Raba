@@ -193,7 +193,7 @@ export default function Create() {
                   <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">minutes</span>
                 </div>
               </Field>
-              <Field label="Runner tip" hint={`Paid to whoever runs payday. Between 0 and 10 ${ASSET}. A tip means payday never waits on you.`}>
+              <Field label="Runner tip" hint={`Auto-run is on by default and pays itself when due, tip to the Raba service runner. Anyone who runs it manually earns the tip instead. Between 0 and 10 ${ASSET}.`}>
                 <div className="relative">
                   <input className={`${inputCls} pr-14 font-mono`} value={tip} onChange={(e) => setTip(e.target.value)} inputMode="decimal" />
                   <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">{ASSET}</span>
