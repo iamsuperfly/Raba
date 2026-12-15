@@ -388,6 +388,84 @@ export function PayslipPeriods({
   );
 }
 
+export type PeriodUnit = "seconds" | "minutes" | "hours" | "days";
+export const PERIOD_UNIT_SECONDS: Record<PeriodUnit, number> = {
+  seconds: 1,
+  minutes: 60,
+  hours: 3600,
+  days: 86400,
+};
+
+export function PeriodPicker({
+  amount,
+  unit,
+  onChange,
+}: {
+  amount: string;
+  unit: PeriodUnit;
+  onChange: (amount: string, unit: PeriodUnit) => void;
+}) {
+  const presets: [string, string, PeriodUnit][] = [
+    ["2 minutes", "2", "minutes"],
+    ["1 hour", "1", "hours"],
+    ["1 day", "1", "days"],
+    ["1 week", "7", "days"],
+    ["2 weeks", "14", "days"],
+    ["30 days", "30", "days"],
+  ];
+  const value = Number(amount);
+  const seconds = value * PERIOD_UNIT_SECONDS[unit];
+  const valid = Number.isFinite(seconds) && seconds >= 60 && seconds <= 366 * 86400;
+  return (
+    <fieldset>
+      <legend className="text-sm font-bold text-pine-ink">How often is payday?</legend>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {presets.map(([label, a, u]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => onChange(a, u)}
+            aria-pressed={amount === a && unit === u}
+            className={`nav-pill rounded-none px-4 py-2 text-sm font-bold ${
+              amount === a && unit === u
+                ? "bg-pine text-cream"
+                : "border border-pine-ink text-pine hover:bg-pine/10"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex max-w-sm gap-2">
+        <input
+          className="w-28 border-2 border-pine-ink bg-white px-3 py-2.5 font-mono font-bold"
+          value={amount}
+          onChange={(e) => onChange(e.target.value, unit)}
+          inputMode="decimal"
+          aria-label="Payday period amount"
+          placeholder="2"
+        />
+        <select
+          className="flex-1 border-2 border-pine-ink bg-white px-3 py-2.5 font-bold"
+          value={unit}
+          onChange={(e) => onChange(amount, e.target.value as PeriodUnit)}
+          aria-label="Payday period unit"
+        >
+          <option value="seconds">seconds</option>
+          <option value="minutes">minutes</option>
+          <option value="hours">hours</option>
+          <option value="days">days</option>
+        </select>
+      </div>
+      <p className={`mt-2 text-sm font-bold ${valid ? "text-pine" : "text-red-700"}`}>
+        {valid
+          ? `Payday every ${amount} ${value === 1 ? unit.slice(0, -1) : unit}.`
+          : "Period must be between 60 seconds and 366 days."}
+      </p>
+    </fieldset>
+  );
+}
+
 export function Field({
   label,
   hint,

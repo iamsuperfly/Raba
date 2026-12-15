@@ -1,6 +1,6 @@
 import React from "react";
 import { api } from "../api";
-import { Field, Notice, PrimaryButton, go, inputCls } from "../components/ui";
+import { Field, Notice, PERIOD_UNIT_SECONDS, PeriodPicker, PrimaryButton, go, inputCls, type PeriodUnit } from "../components/ui";
 import { ASSET, parseRUSD, periodLabel, rusd } from "../lib";
 import { useWallet } from "../wallet";
 import { ClaimPanel } from "./MyGroups";
@@ -11,15 +11,6 @@ interface Row {
   amount: string;
 }
 
-const PRESETS: [string, number][] = [
-  ["2 minutes (try it fast)", 120],
-  ["1 hour", 3600],
-  ["1 day", 86400],
-  ["1 week", 604800],
-  ["2 weeks", 1209600],
-  ["30 days", 2592000],
-];
-
 export default function Create() {
   const wallet = useWallet();
   const [name, setName] = React.useState("");
@@ -27,15 +18,14 @@ export default function Create() {
     { name: "", address: "", amount: "" },
     { name: "", address: "", amount: "" },
   ]);
-  const [preset, setPreset] = React.useState(120);
-  const [custom, setCustom] = React.useState("");
-  const [useCustom, setUseCustom] = React.useState(false);
+  const [periodAmount, setPeriodAmount] = React.useState("2");
+  const [periodUnit, setPeriodUnit] = React.useState<PeriodUnit>("minutes");
   const [firstIn, setFirstIn] = React.useState("2");
   const [tip, setTip] = React.useState("0.05");
   const [errors, setErrors] = React.useState<string[]>([]);
   const [busy, setBusy] = React.useState(false);
 
-  const periodSeconds = useCustom ? Number(custom) : preset;
+  const periodSeconds = Number(periodAmount) * PERIOD_UNIT_SECONDS[periodUnit];
   const totalCents = rows.reduce((s, r) => s + (parseRUSD(r.amount) ?? 0), 0);
   const tipCents = parseRUSD(tip) ?? 0;
 
@@ -150,41 +140,14 @@ export default function Create() {
               </button>
             </fieldset>
 
-            <fieldset>
-              <legend className="text-sm font-bold text-pine-ink">How often is payday?</legend>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {PRESETS.map(([label, secs]) => (
-                  <button
-                    key={secs}
-                    onClick={() => { setPreset(secs); setUseCustom(false); }}
-                    data-active={!useCustom && preset === secs}
-                    aria-pressed={!useCustom && preset === secs}
-                    className={`nav-pill rounded-none px-4 py-2 text-sm font-bold ${
-                      !useCustom && preset === secs ? "bg-pine text-cream" : "border border-pine-ink text-pine hover:bg-pine/10"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setUseCustom(true)}
-                  data-active={useCustom}
-                  aria-pressed={useCustom}
-                  className={`nav-pill rounded-none px-4 py-2 text-sm font-bold ${
-                    useCustom ? "bg-pine text-cream" : "border border-pine-ink text-pine hover:bg-pine/10"
-                  }`}
-                >
-                  Custom
-                </button>
-              </div>
-              {useCustom && (
-                <div className="mt-3 max-w-xs">
-                  <Field label="Period in seconds" hint="Between 60 seconds and 366 days (31,622,400 seconds).">
-                    <input className={`${inputCls} font-mono`} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="e.g. 900" inputMode="numeric" />
-                  </Field>
-                </div>
-              )}
-            </fieldset>
+            <PeriodPicker
+              amount={periodAmount}
+              unit={periodUnit}
+              onChange={(amount, unit) => {
+                setPeriodAmount(amount);
+                setPeriodUnit(unit);
+              }}
+            />
 
             <div className="grid gap-6 sm:grid-cols-2">
               <Field label="First payday" hint="Minutes from now. Use 0 to make the first payday due right away.">
