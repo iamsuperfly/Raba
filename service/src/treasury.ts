@@ -9,6 +9,8 @@ import { DomainError } from "./types.ts";
 
 export interface Treasury {
   send(address: string, amountBaseUnits: bigint, description: string): Promise<{ txHash: string }>;
+  // Live on-chain TUSD balance for an address, read from xUDT cells.
+  balanceOf(address: string): Promise<bigint>;
 }
 
 const MINT_BASE_UNITS = 100_000n * 100_000_000n; // 100000 TUSD
@@ -40,8 +42,11 @@ export class CkbTreasury implements Treasury {
     return ccc.Script.fromKnownScript(this.client, ccc.KnownScript.XUdt, this.typeArgs);
   }
 
-  private async balance(typeScript: ccc.Script): Promise<bigint> {
-    const lock = (await this.signer.getAddressObjSecp256k1()).script;
+  private async balance(
+    typeScript: ccc.Script,
+    lock?: ccc.Script,
+  ): Promise<bigint> {
+    lock ??= (await this.signer.getAddressObjSecp256k1()).script;
     let total = 0n;
     for await (const cell of this.client.findCells({
       script: lock,
@@ -73,6 +78,16 @@ export class CkbTreasury implements Treasury {
     await tx.completeFeeBy(this.signer, 1000);
     const txHash = await this.signer.sendTransaction(tx);
     await this.client.waitTransaction(txHash);
+  }
+
+  async balanceOf(address: string): Promise<bigint> {
+    let lock: ccc.Script;
+    try {
+      lock = (await ccc.Address.fromString(address, this.client)).script;
+    } catch {
+      throw new DomainError("That wallet address is not a CKB testnet address.", 400);
+    }
+    return this.balance(await this.typeScript(), lock);
   }
 
   async send(
@@ -109,9 +124,14 @@ export class CkbTreasury implements Treasury {
 
 export class FakeTreasury implements Treasury {
   sends: { address: string; amountBaseUnits: bigint; description: string }[] = [];
+  balances = new Map<string, bigint>();
   private counter = 0;
+  async balanceOf(address: string) {
+    return this.balances.get(address) ?? 0n;
+  }
   async send(address: string, amountBaseUnits: bigint, description: string) {
     this.sends.push({ address, amountBaseUnits, description });
+    this.balances.set(address, (this.balances.get(address) ?? 0n) + amountBaseUnits);
     this.counter += 1;
     return { txHash: "0x" + this.counter.toString(16).padStart(64, "0") };
   }

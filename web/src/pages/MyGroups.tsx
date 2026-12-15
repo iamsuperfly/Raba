@@ -64,10 +64,16 @@ export function ClaimPanel() {
       <h2 className="mt-2 font-display text-3xl font-black uppercase text-pine-ink">
         {info ? `${rusd(info.balanceCents)} ${ASSET}` : "Claim test dollars"}
       </h2>
+      {info && (
+        <p className="mt-1 text-sm font-bold text-pine">
+          On chain {rusd(info.onChainCents)} {ASSET}, already committed to groups{" "}
+          {rusd(info.spentCents)} {ASSET}, available above.
+        </p>
+      )}
       <p className="mt-2 leading-relaxed text-pine-ink/75">
-        Claimed balance in Raba, for funding your own groups. Claim 10001 test {ASSET} once every
-        24 hours. It is sent on chain to your wallet and mirrored here as group funding credit.
-        Test money only, not RUSD and not USDC.
+        Wallet {ASSET} balance on chain, read live from your wallet cells, minus {ASSET} already
+        committed to your groups. Claim 10001 test {ASSET} once every 24 hours, sent on chain to
+        your wallet. Test money only, not RUSD and not USDC.
       </p>
       {info && !info.canClaim && info.nextClaimAt && (
         <p className="mt-2 text-sm font-bold text-pine">
@@ -228,7 +234,7 @@ export default function MyGroups() {
           <div className="mt-8 border-2 border-dashed border-pine-ink bg-white p-8 text-center">
             <p className="font-display text-3xl font-black uppercase text-pine-ink">No groups yet</p>
             <p className="mx-auto mt-2 max-w-md text-pine-ink/70">
-              Claim test {ASSET}, create a group, fund it from your claimed balance, then watch the
+              Claim test {ASSET}, create a group, fund it from your wallet balance on chain, then watch the
               countdown here.
             </p>
             <PrimaryButton onClick={() => go("/create")} className="mt-5 px-6 py-3">
@@ -279,7 +285,7 @@ export default function MyGroups() {
               </p>
               {group.runwayPaydays < 3 && group.status === "open" && (
                 <p className="mt-3 border border-pine-ink bg-cream p-3 text-sm font-bold text-pine-ink">
-                  Free balance covers under 3 future paydays. Top up from claimed {ASSET} before
+                  Free balance covers under 3 future paydays. Top up from wallet {ASSET} before
                   balance runs out. If a payday starts short, shares are held and owed, never auto
                   debited.
                 </p>

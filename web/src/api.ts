@@ -112,6 +112,8 @@ export interface RunResult {
 export interface WalletInfo {
   address: string;
   balanceCents: number;
+  onChainCents: number;
+  spentCents: number;
   claimAmountCents: number;
   canClaim: boolean;
   nextClaimAt: string | null;
@@ -740,6 +742,8 @@ async function signedAuth(
 interface ServiceWallet {
   address: string;
   balanceBaseUnits: string;
+  onChainBaseUnits?: string;
+  spentBaseUnits?: string;
   claimAmountBaseUnits: string;
   canClaim: boolean;
   nextClaimAt: number | null;
@@ -751,6 +755,8 @@ function mapWallet(w: ServiceWallet): WalletInfo {
   return {
     address: w.address,
     balanceCents: baseUnitsToCents(w.balanceBaseUnits),
+    onChainCents: baseUnitsToCents(w.onChainBaseUnits ?? w.balanceBaseUnits),
+    spentCents: baseUnitsToCents(w.spentBaseUnits ?? "0"),
     claimAmountCents: baseUnitsToCents(w.claimAmountBaseUnits),
     canClaim: w.canClaim,
     nextClaimAt: w.nextClaimAt ? iso(w.nextClaimAt) : null,

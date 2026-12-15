@@ -118,9 +118,14 @@ export interface WalletClaim {
 
 export interface WalletAccount {
   address: string;
-  // Raba credit mirrored from the on-chain test dollar claim. Funding an
-  // own group debits this credit. It is test money only.
+  // Legacy mirrored credit from before on-chain balance reads. New code
+  // derives available funding from the live on-chain TUSD balance minus
+  // spentBaseUnits, so a redeploy cannot erase a claim that is on chain.
   balanceBaseUnits: bigint;
+  // Test TUSD already committed to own groups. The coins stay in the
+  // wallet in this test build, so this ledger stops the same on-chain
+  // balance being counted twice. Stated plainly in the app and docs.
+  spentBaseUnits?: bigint;
   totalClaimedBaseUnits: bigint;
   lastClaimAt?: number;
   claims: WalletClaim[];

@@ -86,9 +86,11 @@ The Raba node address on CKB testnet is
   payments at scale.
 - Own group employer and claim actions are wallet signed and checked by
   the service. Claiming test TUSD sends 10001 TUSD on chain to the wallet
-  once every 24 hours and mirrors it as Raba funding credit, funding an
-  own group debits that credit. A production build must settle funding
-  from the wallet itself instead of mirrored test credit.
+  once every 24 hours. The wallet balance shown is read live from chain,
+  minus TUSD already committed to own groups, so the same coins cannot be
+  counted twice and a redeploy cannot erase a claim. In this test build
+  the committed coins stay in the wallet. A production build must settle
+  funding from the wallet itself.
 - Not audited. Amounts, addresses, payslips and the ledger are public to
   anyone who can reach the service.
 
@@ -205,8 +207,13 @@ already answers:
    always finds a live group with payday due soon.
 
 Free hosting spins down when idle and its filesystem is ephemeral,
-so a cold wake takes a few minutes to fund, open the channel and
-seed again, and `/health` says bootstrapping until it is ready.
+so a cold wake takes a few minutes to fund and open the channel, and
+`/health` says bootstrapping until it is ready. Service state itself is
+persistent: groups, payslips, claim records and the spent ledger live
+in a service-only Supabase table (`raba_state`) when
+`RABA_SUPABASE_URL` and `RABA_SUPABASE_SERVICE_ROLE_KEY` are set on the
+host, so redeploys do not erase them. The demo group is seeded only
+when absent.
 Testnet funds locked in a channel from a wiped boot cannot be
 recovered without its state, the faucets refill the demo. That is
 fine for testnet, and it is the main limit of the free tier setup.

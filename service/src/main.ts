@@ -24,7 +24,7 @@ import { RabaService } from "./domain.ts";
 import { FiberRail } from "./fiberRail.ts";
 import { createHttpServer } from "./http.ts";
 import { FakeRail, type PaymentRail } from "./rail.ts";
-import { SqliteStore, dataDirFromEnv } from "./store.ts";
+import { SqliteStore, dataDirFromEnv, supabaseStoreFromEnv } from "./store.ts";
 import { CkbTreasury } from "./treasury.ts";
 
 const port = Number(process.env.PORT ?? 8787);
@@ -72,7 +72,22 @@ console.log(
     ? "Raba test TUSD claims and wallet payouts are live on CKB testnet."
     : "Raba test TUSD claiming is not configured on this service.",
 );
-const service = new RabaService({ rail, store: new SqliteStore(dataDir), treasury });
+const supabaseStore = await supabaseStoreFromEnv();
+const store = supabaseStore ?? new SqliteStore(dataDir);
+console.log(
+  supabaseStore
+    ? "Raba state is persistent in Supabase. Groups, payslips, claim records and the spent ledger survive redeploys."
+    : "Raba state is local SQLite. Set RABA_SUPABASE_URL and RABA_SUPABASE_SERVICE_ROLE_KEY for persistent hosted state.",
+);
+const service = new RabaService({ rail, store, treasury });
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    void service
+      .flushPersistence()
+      .catch(() => undefined)
+      .finally(() => process.exit(0));
+  });
+}
 const server = createHttpServer(service, {
   asset,
   bootstrapStatus,
@@ -95,6 +110,7 @@ if (autoIntervalMs > 0) {
     autoRunning = true;
     try {
       const results = await service.autoRunDue();
+      await service.flushPersistence();
       for (const result of results) {
         console.log(
           `Auto-run payday: group ${result.view.group.name}, period ${result.run.period + 1}, ${result.run.paidCount} paid, ${result.run.heldCount} held.`,

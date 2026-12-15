@@ -33,7 +33,8 @@ Names only in `.env.example`, values stay out of git.
 | Name | Meaning |
 | --- | --- |
 | `PORT` | HTTP port, default 8787 |
-| `RABA_DATA_DIR` | Where the SQLite database lives, default `./data` |
+| `RABA_DATA_DIR` | Where the local SQLite database lives, default `./data` |
+| `RABA_SUPABASE_URL`, `RABA_SUPABASE_SERVICE_ROLE_KEY` | Persistent hosted state in the service-only `raba_state` table. Set both on the host, values never in git |
 | `FIBER_RPC_URL` | fnn JSON-RPC address, default `http://127.0.0.1:8227` |
 | `RABA_DEMO_ASSET` | Hosted demo asset, `TUSD` in the live demo, `cWBTC` for the faucet token fallback |
 | `RABA_ASSET_SYMBOL`, `RABA_ASSET_NOTE` | What amounts are really paid in, shown on `/info` and `/health` |
@@ -158,10 +159,21 @@ local demo only. The server entrypoint never picks it by default.
 
 ## Storage
 
-SQLite through `node:sqlite`, which ships with Node 24, so there is no
-extra dependency. Records live as rows in `raba.db` under `RABA_DATA_DIR`,
-saved in one transaction per change, so a crash cannot leave half a run
-written. The period counter save before payments uses the same path.
+Hosted state is persistent in Supabase Postgres through its REST API:
+the whole service state is one JSON row in the service-only
+`raba_state` table, upserted on every save, flushed before the HTTP
+layer answers a change and on SIGTERM. Groups, payslips, claim records
+and the spent ledger survive redeploys. Without the Supabase variables
+the service falls back to local SQLite through `node:sqlite`, records
+as rows in `raba.db` under `RABA_DATA_DIR`, saved in one transaction
+per change. The period counter save before payments uses the same path.
+
+Wallet TUSD balance is read live from xUDT cells on CKB testnet.
+Available funding is the on-chain balance minus TUSD already committed
+to own groups, recorded in a spent ledger, so the same coins cannot be
+counted twice. A wallet already holding a full claim on chain with no
+claim record is treated as already claimed, with the 24 hour cooldown
+running from first observation.
 
 ## What is proven, and what is not
 
@@ -176,7 +188,7 @@ two-step handover with cancel, every validation limit (0 and 101 people,
 period too short and too long, tip too large, duplicate person, zero
 amount), tip paid to the runner, tip failure held for the runner with no
 double pay, concurrent runs and claims paying once, proof totals and ours
-marking, state surviving a restart through SQLite, the Fiber rail request
+marking, state surviving a restart through SQLite and through the persistent Supabase store, on-chain wallet balance reads with the spent ledger refusing double counting, the Fiber rail request
 shapes and polling against a fake node, and the full flow over HTTP.
 
 Also proven live on Fiber testnet: direct and multi-hop CKB payments, a
@@ -197,10 +209,11 @@ has a wallet address and no Fiber node.
   caller states an address and the service compares strings. That is not
   proof of ownership. Signature verification is the production step, for
   employer actions, claims and runner identity alike.
-- Funding credits the group balance when `fund` is called. In this build
-  the funding payment itself happens outside the service, so a production
-  build must match each credit to a settled incoming payment before it
-  counts. Withdrawals, paydays, tips and claims do go through the rail and
+- Funding credits the group balance when `fund` is called, checked
+  against the wallet balance read live from chain minus amounts already
+  committed to groups, with a wallet signature. In this test build the
+  committed coins stay in the wallet, so a production build must settle
+  funding from the wallet itself before it counts. Withdrawals, paydays, tips and claims do go through the rail and
   only move the balance when the rail says the payment succeeded.
 - Amounts, addresses, payslips and the ledger are public to anyone who can
   reach the API. There is no privacy layer.

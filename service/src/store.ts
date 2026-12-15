@@ -12,6 +12,7 @@ import { emptyState, type State } from "./types.ts";
 export interface Store {
   load(): State;
   save(state: State): void;
+  flush(): Promise<void>;
 }
 
 function stringify(value: unknown): string {
@@ -39,6 +40,7 @@ export class MemoryStore implements Store {
   save(state: State): void {
     this.snapshot = stringify(state);
   }
+  async flush(): Promise<void> {}
   // Test helper: read what was last saved, exactly as a restart would.
   peek(): State {
     return this.load();
@@ -112,6 +114,8 @@ export class SqliteStore implements Store {
     }
   }
 
+  async flush(): Promise<void> {}
+
   close(): void {
     this.db.close();
   }
@@ -121,4 +125,130 @@ export function dataDirFromEnv(env: NodeJS.ProcessEnv = process.env): string {
   return env.RABA_DATA_DIR && env.RABA_DATA_DIR.trim() !== ""
     ? env.RABA_DATA_DIR
     : join(process.cwd(), "data");
+}
+
+// Durable hosted state in Supabase Postgres through its REST API.
+// The whole service state is one JSON row (id "main") in raba_state,
+// upserted on every save. Saves queue in order and keep only the
+// latest snapshot waiting, so a burst of saves becomes one write.
+// The HTTP layer flushes before answering a change, and the process
+// flushes on SIGTERM, so a redeploy does not erase groups, payslips,
+// claim records or the spent ledger. The service role key arrives
+// through the environment only and never enters the repo or logs.
+export class SupabaseStore implements Store {
+  private snapshot: State;
+  private queue: Promise<void> = Promise.resolve();
+  private pending: string | undefined;
+  private writing = false;
+
+  private url: string;
+  private serviceRoleKey: string;
+  private fetchImpl: typeof fetch;
+
+  private constructor(
+    url: string,
+    serviceRoleKey: string,
+    initial: State,
+    fetchImpl: typeof fetch = fetch,
+  ) {
+    this.url = url;
+    this.serviceRoleKey = serviceRoleKey;
+    this.fetchImpl = fetchImpl;
+    this.snapshot = initial;
+  }
+
+  static async create(
+    url: string,
+    serviceRoleKey: string,
+    fetchImpl: typeof fetch = fetch,
+  ): Promise<SupabaseStore> {
+    const base = url.replace(/\/$/, "");
+    const response = await fetchImpl(
+      `${base}/rest/v1/raba_state?id=eq.main&select=state`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          authorization: `Bearer ${serviceRoleKey}`,
+        },
+      },
+    );
+    if (!response.ok) {
+      throw new Error(
+        `Persistent state could not be loaded from Supabase (HTTP ${response.status}).`,
+      );
+    }
+    const rows = (await response.json()) as { state: unknown }[];
+    const initial =
+      rows.length > 0 ? parse<State>(JSON.stringify(rows[0]?.state)) : emptyState();
+    initial.wallets ??= [];
+    initial.usedSignatures ??= [];
+    const store = new SupabaseStore(base, serviceRoleKey, initial, fetchImpl);
+    if (rows.length === 0) {
+      store.save(initial);
+      await store.flush();
+    }
+    return store;
+  }
+
+  load(): State {
+    return parse<State>(stringify(this.snapshot));
+  }
+
+  save(state: State): void {
+    this.snapshot = parse<State>(stringify(state));
+    this.pending = stringify(state);
+    if (!this.writing) {
+      this.writing = true;
+      this.queue = this.drain();
+    }
+  }
+
+  private async drain(): Promise<void> {
+    try {
+      while (this.pending !== undefined) {
+        const text = this.pending;
+        this.pending = undefined;
+        const response = await this.fetchImpl(
+          `${this.url}/rest/v1/raba_state`,
+          {
+            method: "POST",
+            headers: {
+              apikey: this.serviceRoleKey,
+              authorization: `Bearer ${this.serviceRoleKey}`,
+              "content-type": "application/json",
+              prefer: "resolution=merge-duplicates,return=minimal",
+            },
+            body: JSON.stringify([
+              { id: "main", state: JSON.parse(text), updated_at: new Date().toISOString() },
+            ]),
+          },
+        );
+        if (!response.ok) {
+          throw new Error(
+            `Persistent state could not be saved to Supabase (HTTP ${response.status}).`,
+          );
+        }
+      }
+    } finally {
+      this.writing = false;
+    }
+  }
+
+  async flush(): Promise<void> {
+    await this.queue;
+    if (this.pending !== undefined) {
+      this.writing = true;
+      this.queue = this.drain();
+      await this.queue;
+    }
+  }
+}
+
+export function supabaseStoreFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<SupabaseStore> | undefined {
+  const url = env.RABA_SUPABASE_URL?.trim();
+  const key = env.RABA_SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) return undefined;
+  return SupabaseStore.create(url, key);
 }

@@ -180,7 +180,13 @@ async function readBody(request: IncomingMessage): Promise<Body> {
   }
 }
 
-function send(response: ServerResponse, status: number, payload: unknown): void {
+async function send(
+  response: ServerResponse,
+  status: number,
+  payload: unknown,
+  flush?: () => Promise<void>,
+): Promise<void> {
+  if (flush) await flush();
   const text = JSON.stringify(payload);
   response.writeHead(status, {
     "content-type": "application/json",
@@ -293,17 +299,27 @@ export function createHttpServer(
       await signed(action, address, details, body);
     } else if (!isLoopback(request)) {
       throw new DomainError(
-        "This is the hosted demo group. It is funded and managed by the service, not by a visitor wallet. Create your own group to use claimed TUSD.",
+        "This is the hosted demo group. It is funded and managed by the service, not by a visitor wallet. Create your own group to use wallet TUSD.",
         403,
       );
     }
   };
-  const walletJson = (address: string) => {
-    const w = service.walletView(address);
+  const reply = (
+    response: ServerResponse,
+    status: number,
+    payload: unknown,
+  ) => send(response, status, payload, () => service.flushPersistence());
+  const walletJson = async (address: string) => {
+    const w = await service.walletView(address);
     return {
       address: w.address,
+      // Available to fund groups: on-chain minus already committed.
       balanceBaseUnits: w.balanceBaseUnits.toString(),
       balanceRUSD: formatRusd(w.balanceBaseUnits),
+      onChainBaseUnits: w.onChainBaseUnits.toString(),
+      onChainRUSD: formatRusd(w.onChainBaseUnits),
+      spentBaseUnits: w.spentBaseUnits.toString(),
+      spentRUSD: formatRusd(w.spentBaseUnits),
       totalClaimedBaseUnits: w.totalClaimedBaseUnits.toString(),
       claimAmountBaseUnits: w.claimAmountBaseUnits.toString(),
       claimAmountRUSD: formatRusd(w.claimAmountBaseUnits),
@@ -324,14 +340,14 @@ export function createHttpServer(
       const url = new URL(request.url ?? "/", "http://localhost");
       const parts = url.pathname.split("/").filter(Boolean);
       const method = request.method ?? "GET";
-      if (method === "OPTIONS") return send(response, 204, {});
+      if (method === "OPTIONS") return await reply(response, 204, {});
       // Health answers at once, even while the hosted bootstrap is
       // still funding nodes and opening the channel in the
       // background, so the host marks the deploy live and the state
       // fields say plainly whether payday can pay yet.
       if (method === "GET" && url.pathname === "/health") {
         const bootstrap = bootstrapStatus();
-        return send(response, 200, {
+        return await reply(response, 200, {
           ok: true,
           service: "raba",
           asset: asset.symbol,
@@ -342,7 +358,7 @@ export function createHttpServer(
       }
       if (method === "GET" && url.pathname === "/info") {
         const bootstrap = bootstrapStatus();
-        return send(response, 200, {
+        return await reply(response, 200, {
           service: "raba",
           asset,
           bootstrap,
@@ -353,22 +369,22 @@ export function createHttpServer(
         const address = decodeURIComponent(parts[1]);
         const body = method === "GET" ? {} : await readBody(request);
         if (parts.length === 2 && method === "GET") {
-          return send(response, 200, { wallet: walletJson(address) });
+          return await reply(response, 200, { wallet: await walletJson(address) });
         }
         if (parts[2] === "claim-test-dollar" && method === "POST") {
           await signed("claim-test-dollar", address, ["AmountBaseUnits: 1000100000000"], body);
           const result = await service.claimTestDollar(address);
-          return send(response, 200, {
-            wallet: walletJson(address),
+          return await reply(response, 200, {
+            wallet: await walletJson(address),
             txHash: result.txHash,
             explorerUrl: `https://explorer.nervos.org/aggron/transaction/${result.txHash}`,
           });
         }
         if (parts[2] === "groups" && method === "GET") {
-          return send(response, 200, { groups: service.myGroups(address).map(groupJson) });
+          return await reply(response, 200, { groups: service.myGroups(address).map(groupJson) });
         }
         if (parts[2] === "held" && method === "GET") {
-          return send(response, 200, { payslips: service.heldFor(address).map(payslipJson) });
+          return await reply(response, 200, { payslips: service.heldFor(address).map(payslipJson) });
         }
         throw new DomainError("That route was not found.", 404);
       }
@@ -388,7 +404,7 @@ export function createHttpServer(
       // /groups
       if (parts.length === 1) {
         if (method === "GET") {
-          return send(response, 200, {
+          return await reply(response, 200, {
             groups: service.listGroups().map(groupJson),
           });
         }
@@ -423,7 +439,7 @@ export function createHttpServer(
             runnerTipBaseUnits: readAmount(body, "runnerTip", false) ?? 0n,
             autoRun: body.autoRun !== false,
           });
-          return send(response, 201, { group: groupJson(view) });
+          return await reply(response, 201, { group: groupJson(view) });
         }
       }
 
@@ -431,15 +447,15 @@ export function createHttpServer(
       const action = parts[2];
 
       if (parts.length === 2 && method === "GET") {
-        return send(response, 200, { group: groupJson(service.getGroup(groupId)) });
+        return await reply(response, 200, { group: groupJson(service.getGroup(groupId)) });
       }
       if (action === "payslips" && method === "GET") {
-        return send(response, 200, {
+        return await reply(response, 200, {
           payslips: service.payslips(groupId).map(payslipJson),
         });
       }
       if (action === "proof" && method === "GET") {
-        return send(response, 200, proofJson(service.proof(groupId)));
+        return await reply(response, 200, proofJson(service.proof(groupId)));
       }
       if (action === "fund" && method === "POST") {
         await guardEmployer(request, "fund-group", groupId, text(body, "from") ?? "", [`Group: ${groupId}`, `AmountBaseUnits: ${(readAmount(body, "amount") as bigint).toString()}`], body);
@@ -448,7 +464,7 @@ export function createHttpServer(
           text(body, "from") ?? "",
           readAmount(body, "amount") as bigint,
         );
-        return send(response, 200, { group: groupJson(view) });
+        return await reply(response, 200, { group: groupJson(view) });
       }
       if (action === "withdraw" && method === "POST") {
         await guardEmployer(request, "withdraw", groupId, employerOf(request, body), [`Group: ${groupId}`, `AmountBaseUnits: ${(readAmount(body, "amount") as bigint).toString()}`], body);
@@ -457,7 +473,7 @@ export function createHttpServer(
           employerOf(request, body),
           readAmount(body, "amount") as bigint,
         );
-        return send(response, 200, { group: groupJson(view) });
+        return await reply(response, 200, { group: groupJson(view) });
       }
       if (action === "people" && parts.length === 3 && method === "POST") {
         const person = personInput(body);
@@ -467,7 +483,7 @@ export function createHttpServer(
           employerOf(request, body),
           person,
         );
-        return send(response, 201, { group: groupJson(view) });
+        return await reply(response, 201, { group: groupJson(view) });
       }
       if (action === "people" && parts.length === 4) {
         const personId = parts[3] ?? "";
@@ -488,7 +504,7 @@ export function createHttpServer(
               amountBaseUnits: amount,
             },
           );
-          return send(response, 200, { group: groupJson(view) });
+          return await reply(response, 200, { group: groupJson(view) });
         }
         if (method === "DELETE") {
           await guardEmployer(request, "remove-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `PersonId: ${personId}`], body);
@@ -497,13 +513,13 @@ export function createHttpServer(
             employerOf(request, body),
             personId,
           );
-          return send(response, 200, { group: groupJson(view) });
+          return await reply(response, 200, { group: groupJson(view) });
         }
       }
       if (action === "close" && method === "POST") {
         await guardEmployer(request, "close-group", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
         const view = await service.close(groupId, employerOf(request, body));
-        return send(response, 200, { group: groupJson(view) });
+        return await reply(response, 200, { group: groupJson(view) });
       }
       if (action === "handover" && method === "POST") {
         const step = parts[3];
@@ -514,7 +530,7 @@ export function createHttpServer(
             employerOf(request, body),
             text(body, "newEmployer") ?? "",
           );
-          return send(response, 200, { group: groupJson(view) });
+          return await reply(response, 200, { group: groupJson(view) });
         }
         if (step === "cancel") {
           await guardEmployer(request, "handover-cancel", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
@@ -522,7 +538,7 @@ export function createHttpServer(
             groupId,
             employerOf(request, body),
           );
-          return send(response, 200, { group: groupJson(view) });
+          return await reply(response, 200, { group: groupJson(view) });
         }
         if (step === "accept") {
           const group = service.getGroup(groupId).group;
@@ -533,13 +549,13 @@ export function createHttpServer(
             groupId,
             text(body, "newEmployer") ?? employerOf(request, body),
           );
-          return send(response, 200, { group: groupJson(view) });
+          return await reply(response, 200, { group: groupJson(view) });
         }
       }
       if (action === "pay-held" && method === "POST") {
         await guardEmployer(request, "pay-held", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
         const paid = await service.payHeld(groupId, employerOf(request, body));
-        return send(response, 200, {
+        return await reply(response, 200, {
           payslips: paid.map(payslipJson),
           group: groupJson(service.getGroup(groupId)),
         });
@@ -548,7 +564,7 @@ export function createHttpServer(
         const enabled = body.enabled !== false;
         await guardEmployer(request, "set-auto-run", groupId, employerOf(request, body), [`Group: ${groupId}`, `AutoRun: ${enabled ? "on" : "off"}`], body);
         const view = await service.setAutoRun(groupId, employerOf(request, body), enabled);
-        return send(response, 200, { group: groupJson(view) });
+        return await reply(response, 200, { group: groupJson(view) });
       }
       if (action === "run" && method === "POST") {
         const result = await service.runPayday(
@@ -556,7 +572,7 @@ export function createHttpServer(
           text(body, "runner") ?? "",
         );
         const ours = service.isOurs(result.view.group, result.run.runner);
-        return send(response, 200, {
+        return await reply(response, 200, {
           run: runJson({ ...result.run, ours }),
           payslips: result.payslips.map(payslipJson),
           group: groupJson(result.view),
@@ -577,7 +593,7 @@ export function createHttpServer(
             invoice: text(body, "invoice"),
           },
         );
-        return send(response, 200, {
+        return await reply(response, 200, {
           payslip: payslipJson(slip),
           group: groupJson(service.getGroup(groupId)),
         });
@@ -585,9 +601,9 @@ export function createHttpServer(
       throw new DomainError("That route was not found.", 404);
     } catch (error) {
       if (error instanceof DomainError) {
-        return send(response, error.status, { error: error.message });
+        return await reply(response, error.status, { error: error.message });
       }
-      return send(response, 500, {
+      return await reply(response, 500, {
         error: "Something went wrong on the service. Try again.",
       });
     }

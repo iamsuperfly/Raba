@@ -53,7 +53,7 @@ test("own group funds from claimed balance, My Groups runway, tip and held claim
   const id = view.group.id;
   await assert.rejects(ctx.service.fund(id, PAYEE, RUSD), /Only the group owner/);
   await ctx.service.fund(id, OWNER, 25n * RUSD);
-  assert.equal(ctx.service.walletView(OWNER).balanceBaseUnits, 10001n * RUSD - 25n * RUSD);
+  assert.equal((await ctx.service.walletView(OWNER)).balanceBaseUnits, 10001n * RUSD - 25n * RUSD);
   const mine = ctx.service.myGroups(OWNER);
   assert.equal(mine.length, 1);
   assert.equal(mine[0]?.runwayPeriods, 9n);
@@ -130,4 +130,34 @@ test("HTTP rejects unsigned and wrong signature wallet actions", async () => {
   } finally {
     server.close();
   }
+});
+
+test("wallet balance reads on chain, spent ledger stops double counting", async () => {
+  const ctx = setup();
+  // Claim already on chain, no service record, as after a redeploy
+  // before persistent state. Balance must show without a second claim.
+  ctx.treasury.balances.set(OWNER, 10001n * RUSD + RUSD / 20n);
+  const view = await ctx.service.walletView(OWNER);
+  assert.equal(view.onChainBaseUnits, 10001n * RUSD + RUSD / 20n);
+  assert.equal(view.balanceBaseUnits, 10001n * RUSD + RUSD / 20n);
+  assert.equal(view.canClaim, false);
+  await assert.rejects(ctx.service.claimTestDollar(OWNER), /last 24 hours|already holds/);
+  const group = ctx.service.createGroup({
+    name: "On chain",
+    employer: OWNER,
+    walletOwned: true,
+    people: [{ name: "Ada", ckbAddress: PAYEE, amountBaseUnits: RUSD }],
+    periodSeconds: 3600,
+    firstPaydayAt: T0,
+    runnerTipBaseUnits: 0n,
+  });
+  await ctx.service.fund(group.group.id, OWNER, 10000n * RUSD);
+  const after = await ctx.service.walletView(OWNER);
+  assert.equal(after.spentBaseUnits, 10000n * RUSD);
+  assert.equal(after.balanceBaseUnits, RUSD + RUSD / 20n);
+  // Same on-chain coins cannot fund a second group beyond the balance.
+  await assert.rejects(
+    ctx.service.fund(group.group.id, OWNER, 2n * RUSD),
+    /on chain, minus TUSD already committed/,
+  );
 });

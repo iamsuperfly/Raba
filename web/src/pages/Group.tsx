@@ -272,7 +272,7 @@ export default function GroupPage({ id }: { id: string }) {
               {group.walletOwned && group.runwayPaydays < 3 && group.status === "open" && (
                 <Notice kind="plain">
                   Free balance covers {group.runwayPaydays} future paydays beyond money owed or
-                  held, same in every browser. Top up from claimed {ASSET}. If a payday starts
+                  held, same in every browser. Top up from wallet {ASSET} on chain. If a payday starts
                   short, shares are held and owed. No wallet is auto debited.
                 </Notice>
               )}
@@ -325,7 +325,7 @@ export default function GroupPage({ id }: { id: string }) {
                   </PrimaryButton>
                 </div>
               )}
-              <Field label="Fund the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the runner tip. Own groups fund from claimed ${ASSET} balance with a wallet signature.`}>
+              <Field label="Fund the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the runner tip. Own groups fund from wallet ${ASSET} balance on chain, minus amounts already committed to groups, with a wallet signature.`}>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
                     <input className={`${inputCls} pr-14 font-mono`} value={fundAmt} onChange={(e) => setFundAmt(e.target.value)} placeholder="0.00" inputMode="decimal" />

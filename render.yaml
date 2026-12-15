@@ -29,3 +29,9 @@ services:
       # Set to cWBTC only to fall back to the cWBTC faucet token.
       - key: RABA_DEMO_ASSET
         value: TUSD
+      # Persistent state, service-only Supabase table raba_state.
+      # Values set on Render only, never in this file.
+      - key: RABA_SUPABASE_URL
+        sync: false
+      - key: RABA_SUPABASE_SERVICE_ROLE_KEY
+        sync: false

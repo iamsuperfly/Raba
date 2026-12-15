@@ -164,22 +164,59 @@ export class RabaService {
     return wallet;
   }
 
-  walletView(address: string) {
+  private spentOf(wallet: WalletAccount | undefined): bigint {
+    if (!wallet) return 0n;
+    if (wallet.spentBaseUnits !== undefined) return wallet.spentBaseUnits;
+    // Migrate legacy mirrored credit: claimed minus available was spent.
+    const spent = wallet.totalClaimedBaseUnits - wallet.balanceBaseUnits;
+    return spent > 0n ? spent : 0n;
+  }
+
+  async walletView(address: string) {
     const wallet = this.state.wallets.find((item) => item.address === address);
+    const spentBaseUnits = this.spentOf(wallet);
+    // Balance truth is on chain. Without a treasury (plain local run)
+    // fall back to the legacy stored credit so local demos still work.
+    const onChainBaseUnits = this.treasury
+      ? await this.treasury.balanceOf(address)
+      : (wallet?.balanceBaseUnits ?? 0n) + spentBaseUnits;
+    // A wallet already holding a full claim on chain with no claim
+    // record (for example the record was lost before persistent state)
+    // is treated as already claimed, so nobody needs a second claim
+    // and the 24 hour cooldown still holds from first observation.
+    if (
+      this.treasury &&
+      wallet?.lastClaimAt === undefined &&
+      onChainBaseUnits >= TEST_DOLLAR_CLAIM_BASE_UNITS
+    ) {
+      const account = this.walletAccount(address);
+      account.lastClaimAt = this.clock();
+      if (account.totalClaimedBaseUnits < TEST_DOLLAR_CLAIM_BASE_UNITS) {
+        account.totalClaimedBaseUnits = TEST_DOLLAR_CLAIM_BASE_UNITS;
+      }
+      account.spentBaseUnits = spentBaseUnits;
+      this.save();
+    }
+    const current = this.state.wallets.find((item) => item.address === address);
     const now = this.clock();
     const nextClaimAt =
-      wallet?.lastClaimAt !== undefined
-        ? wallet.lastClaimAt + TEST_DOLLAR_CLAIM_COOLDOWN_MS
+      current?.lastClaimAt !== undefined
+        ? current.lastClaimAt + TEST_DOLLAR_CLAIM_COOLDOWN_MS
         : undefined;
+    const balanceBaseUnits =
+      onChainBaseUnits > spentBaseUnits ? onChainBaseUnits - spentBaseUnits : 0n;
     return {
       address,
-      balanceBaseUnits: wallet?.balanceBaseUnits ?? 0n,
-      totalClaimedBaseUnits: wallet?.totalClaimedBaseUnits ?? 0n,
-      lastClaimAt: wallet?.lastClaimAt,
+      // Available to fund own groups: on-chain balance minus spent.
+      balanceBaseUnits,
+      onChainBaseUnits,
+      spentBaseUnits,
+      totalClaimedBaseUnits: current?.totalClaimedBaseUnits ?? 0n,
+      lastClaimAt: current?.lastClaimAt,
       nextClaimAt,
       canClaim: nextClaimAt === undefined || now >= nextClaimAt,
       claimAmountBaseUnits: TEST_DOLLAR_CLAIM_BASE_UNITS,
-      claims: wallet?.claims ?? [],
+      claims: current?.claims ?? [],
     };
   }
 
@@ -200,12 +237,24 @@ export class RabaService {
       if (!this.treasury) {
         throw new DomainError("Test TUSD claiming is not set up on this service yet.", 503);
       }
+      // No claim record but a full claim already on chain: do not send
+      // a second claim. walletView records the cooldown from here.
+      if (wallet.lastClaimAt === undefined) {
+        const onChain = await this.treasury.balanceOf(who);
+        if (onChain >= TEST_DOLLAR_CLAIM_BASE_UNITS) {
+          await this.walletView(who);
+          throw new DomainError(
+            "Your wallet already holds the test TUSD claim on chain. No second claim is needed.",
+            409,
+          );
+        }
+      }
       const { txHash } = await this.treasury.send(
         who,
         TEST_DOLLAR_CLAIM_BASE_UNITS,
         "Raba test TUSD claim",
       );
-      wallet.balanceBaseUnits += TEST_DOLLAR_CLAIM_BASE_UNITS;
+      wallet.spentBaseUnits = this.spentOf(wallet);
       wallet.totalClaimedBaseUnits += TEST_DOLLAR_CLAIM_BASE_UNITS;
       wallet.lastClaimAt = now;
       wallet.claims.push({
@@ -214,7 +263,7 @@ export class RabaService {
         timestamp: now,
       });
       this.save();
-      return { wallet: this.walletView(who), txHash };
+      return { wallet: await this.walletView(who), txHash };
     });
   }
 
@@ -245,6 +294,10 @@ export class RabaService {
 
   private save(): void {
     this.store.save(this.state);
+  }
+
+  async flushPersistence(): Promise<void> {
+    await this.store.flush();
   }
 
   private findGroup(groupId: string): Group {
@@ -484,16 +537,17 @@ export class RabaService {
       }
       if (group.walletOwned) {
         if (funder !== group.employer) {
-          throw new DomainError("Only the group owner can fund this group from claimed TUSD.", 403);
+          throw new DomainError("Only the group owner can fund this group from wallet TUSD.", 403);
         }
         const wallet = this.walletAccount(funder);
-        if (wallet.balanceBaseUnits < amountBaseUnits) {
+        const view = await this.walletView(funder);
+        if (view.balanceBaseUnits < amountBaseUnits) {
           throw new DomainError(
-            "Your claimed TUSD balance in Raba is below that amount. Claim test TUSD first, or fund a smaller amount.",
+            "Your wallet TUSD balance on chain, minus TUSD already committed to groups, is below that amount. Claim test TUSD first, or fund a smaller amount.",
             409,
           );
         }
-        wallet.balanceBaseUnits -= amountBaseUnits;
+        wallet.spentBaseUnits = view.spentBaseUnits + amountBaseUnits;
       }
       group.balanceBaseUnits += amountBaseUnits;
       this.ledger(group, "fund", amountBaseUnits, funder, "Group funded.");

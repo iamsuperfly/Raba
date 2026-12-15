@@ -99,7 +99,7 @@ export default function Create() {
           <p className="mt-4 max-w-xl text-lg leading-relaxed text-pine-ink/75">
             One to 100 people. Each payday pays every person their amount, once, in the order you
             list them. Claim test {ASSET} first, create the group with a wallet signature, then
-            fund it from your claimed balance.
+            fund it from your wallet balance on chain.
           </p>
 
           <div className="mt-9">

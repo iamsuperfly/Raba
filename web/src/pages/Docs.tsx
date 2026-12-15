@@ -53,18 +53,19 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
       <>
         <p>
           Connect JoyID Passkey, MetaMask or SubWallet on CKB testnet and claim 10001 test
-          {ASSET}, once every 24 hours. The claim is sent on chain to your wallet and mirrored
-          as Raba funding credit. Test money only.
+          {ASSET}, once every 24 hours. The claim is sent on chain to your wallet, and Raba reads
+          your balance live from chain. Funding a group records the amount as committed so the
+          same coins cannot be counted twice. Test money only.
         </p>
         <p>
           Go to Create group. Name the group, add each person with a name, a wallet address or node
           identity, and an amount in {ASSET}. Pick a period or set your own in seconds. Set the first
           payday and the runner tip. Creating signs with your wallet. Then fund the group from
-          claimed balance in the employer panel. My Groups shows each countdown, auto-run on or off, owed periods, and free balance
+          wallet balance on chain in the employer panel. My Groups shows each countdown, auto-run on or off, owed periods, and free balance
           covers N future paydays beyond money already owed or held, same in every browser.
         </p>
         <p>
-          The demo payday on the home page needs no wallet and is separate from claimed money.
+          The demo payday on the home page needs no wallet and is separate from wallet money.
           Every page is readable with no wallet connected. Employer and claim actions are signed.
           If a group balance is short, shares are held and owed, the owner tops up and pays held
           shares oldest first. No wallet is auto debited.
