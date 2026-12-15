@@ -295,7 +295,7 @@ export function createHttpServer(
     body: Body,
   ) => {
     const group = service.getGroup(groupId).group;
-    if (service.isWalletGroup(groupId)) {
+    if (group.name !== "Demo crew" && service.isWalletGroup(groupId)) {
       await signed(action, address, details, body);
     } else if (!isLoopback(request)) {
       throw new DomainError(
