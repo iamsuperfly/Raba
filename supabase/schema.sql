@@ -1,7 +1,7 @@
 -- Raba persistent service state.
 --
 -- The Raba service API keeps its data (groups, payslips, runs, ledger,
--- wallet claim records, spent ledger, used signatures) in one JSON row
+-- wallet auto top-up records, spent ledger, used signatures) in one JSON row
 -- in this table, upserted on every save. Wallet TUSD balance is never
 -- stored here as truth: it is read live from CKB testnet xUDT cells on
 -- every wallet request. Only the spent guard (TUSD already committed
