@@ -541,19 +541,9 @@ async function setupOnce(payerKey) {
 
   await ensureDemoGroup(payerAddress, receiverInfo, plan);
 
-  // Optional realism: connect to the public testnet relay. The demo
-  // channel is direct and local, so nothing depends on this.
-  try {
-    await fnnRpc(payerRpc, "connect_peer", {
-      address:
-        "/dns4/bottle.fiber.channel/tcp/8119/p2p/QmXen3eUHhywmutEzydCsW4hXBoeVmdET2FJvMX69XJ1Eo",
-      pubkey: "02b6d4e3ab86a2ca2fad6fae0ecb2e1e559e0b911939872a90abdda6d20302be71",
-      save: false,
-    });
-    log("Payer also connected to the public testnet relay.");
-  } catch (error) {
-    log(`Public relay connect skipped: ${error.message}`);
-  }
+  // No public relay connection. Gossip sync from public peers
+  // starved the small host until health checks timed out. The demo
+  // channel is direct and local, so nothing depends on the relay.
 
   setStatus(
     "ready",
@@ -671,7 +661,7 @@ async function main() {
   const fnnEnv = {
     ...process.env,
     FIBER_SECRET_KEY_PASSWORD: password,
-    RUST_LOG: process.env.RUST_LOG?.trim() || "info",
+    RUST_LOG: process.env.RUST_LOG?.trim() || "warn",
     NO_PROXY: "127.0.0.1,localhost",
   };
   delete fnnEnv.RABA_PAYER_CKB_KEY;

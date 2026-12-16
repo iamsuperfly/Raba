@@ -234,9 +234,10 @@ export function renderNodeConfig({ name, rpcPort, p2pPort, ckbRpcUrl, asset }) {
 fiber:
   listening_addr: "/ip4/127.0.0.1/tcp/${p2pPort}"
   announced_node_name: "${name}"
-  bootnode_addrs:
-    - "/ip4/54.179.226.154/tcp/8228/p2p/Qmes1EBD4yNo9Ywkfe6eRw9tG1nVNGLDmMud1xJMsoYFKy"
-    - "/ip4/16.163.7.105/tcp/8228/p2p/QmdyQWjPtbK4NWWsvy8s69NGJaQULwgeQDT5ZpNDrTNaeV"
+  # No bootnodes on purpose. The demo channel is direct between the
+  # two local nodes, and public gossip sync starved the small host
+  # until health checks timed out and the instance was replaced.
+  bootnode_addrs: []
   announce_listening_addr: false
   announce_private_addr: true
   chain: testnet
