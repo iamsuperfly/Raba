@@ -7,11 +7,23 @@ export const MAX_PEOPLE = 100;
 export const MIN_PERIOD_SECONDS = 60;
 export const MAX_PERIOD_SECONDS = 366 * 24 * 60 * 60;
 export const MAX_RUNNER_TIP_BASE_UNITS = 10n * BASE_UNITS_PER_RUSD;
-export const TEST_DOLLAR_CLAIM_BASE_UNITS = 10001n * BASE_UNITS_PER_RUSD;
-export const TEST_DOLLAR_CLAIM_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+// Test wallets and connected wallets are topped up automatically to
+// this available balance, at most once every 24 hours. There is no
+// button and no signature to receive test money.
+export const TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS = 10001n * BASE_UNITS_PER_RUSD;
+export const TEST_DOLLAR_TOPUP_WINDOW_MS = 24 * 60 * 60 * 1000;
+// The hosted demo group pays every 5 seconds. User groups keep the
+// 60 second floor above; only the service seed may use the demo period.
+export const DEMO_PERIOD_SECONDS = 5;
+export const DEMO_GROUP_NAME = "Demo crew";
+// Demo history kept in full. Older demo payslips are totalled into
+// aggregate ledger entries so proof totals still add up exactly,
+// while stored state stays bounded at a 5 second period.
+export const DEMO_KEPT_PAYSLIPS = 50;
+export const DEMO_KEPT_RUNS = 10;
 // Runner identity for automatic runs. Plain label, not a wallet address:
 // the tip on an automatic run goes to the Raba service runner and is
-// recorded as paid to the service, never held for a visitor to claim.
+// recorded as paid to the service, never held for a visitor to collect.
 export const SERVICE_RUNNER = "Raba service runner";
 
 export interface Person {
@@ -57,7 +69,7 @@ export interface Payslip {
   kind: "person" | "tip";
   personId?: string;
   personName: string;
-  // Identity allowed to claim a held share: a node pubkey, a CKB address,
+  // Identity allowed to collect a held share: a node pubkey, a CKB address,
   // or for a held tip, the runner address string.
   claimableBy: string[];
   amountBaseUnits: bigint;
@@ -110,7 +122,7 @@ export interface LedgerEntry {
   note: string;
 }
 
-export interface WalletClaim {
+export interface WalletTopUp {
   txHash: string;
   amountBaseUnits: bigint;
   timestamp: number;
@@ -120,15 +132,20 @@ export interface WalletAccount {
   address: string;
   // Legacy mirrored credit from before on-chain balance reads. New code
   // derives available funding from the live on-chain TUSD balance minus
-  // spentBaseUnits, so a redeploy cannot erase a claim that is on chain.
+  // spentBaseUnits, so a redeploy cannot erase a top-up that is on chain.
   balanceBaseUnits: bigint;
   // Test TUSD already committed to own groups. The coins stay in the
   // wallet in this test build, so this ledger stops the same on-chain
   // balance being counted twice. Stated plainly in the app and docs.
   spentBaseUnits?: bigint;
-  totalClaimedBaseUnits: bigint;
+  totalToppedUpBaseUnits: bigint;
+  lastTopUpAt?: number;
+  topUps: WalletTopUp[];
+  // Legacy names from the old manual flow, migrated on first read so
+  // existing records keep their 24 hour window and totals.
+  totalClaimedBaseUnits?: bigint;
   lastClaimAt?: number;
-  claims: WalletClaim[];
+  claims?: WalletTopUp[];
 }
 
 export interface State {

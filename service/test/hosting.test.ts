@@ -115,7 +115,7 @@ test("node config keeps RPC and P2P on localhost and whitelists the demo asset",
   assert.match(config, /listening_addr: "127\.0\.0\.1:8227"/);
   assert.match(config, /name: Test Dollar/);
   assert.ok(config.includes(`args: "^${args}$"`));
-  assert.match(config, /auto_accept_amount: 8000000000/);
+  assert.match(config, /auto_accept_amount: 100000000000000/);
   assert.doesNotMatch(config, /0\.0\.0\.0/);
 
   // cWBTC stays available as the fallback asset config.
@@ -167,14 +167,14 @@ test("UDT balance sums little endian u128 cell data", () => {
   );
 });
 
-test("demo seed pays every person to the receiver node, 21 paydays funded", () => {
+test("demo seed pays every person to the receiver node, days of 5 second paydays funded", () => {
   const payload = host.demoGroupPayload({
     employerAddress: "cktemployer",
     receiverPubkey: "02receiver",
     now: 1_000_000,
   });
-  assert.equal(payload.periodSeconds, 600);
-  assert.equal(payload.firstPaydayAt, 1_060_000);
+  assert.equal(payload.periodSeconds, 5);
+  assert.equal(payload.firstPaydayAt, 1_005_000);
   assert.deepEqual(
     payload.people.map((p: { amountRUSD: string }) => p.amountRUSD),
     ["1.20", "0.95", "0.80", "0.55"],
@@ -184,7 +184,7 @@ test("demo seed pays every person to the receiver node, 21 paydays funded", () =
       (p: { payeeNodePubkey: string }) => p.payeeNodePubkey === "02receiver",
     ),
   );
-  assert.equal(host.DEMO.fundRUSD, "74.55");
+  assert.equal(host.DEMO.fundRUSD, "710003.55");
   assert.equal(
     host.DEMO.fundBaseUnits,
     BigInt(host.DEMO.fundPaydays) * host.DEMO.perPaydayBaseUnits,
@@ -204,9 +204,10 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
     employer,
     closed: false,
     createdAt: 1000,
-    runwayPeriods: "20",
+    runwayPeriods: "200000",
     unpaidStartedPeriods: 1,
-    balanceBaseUnits: "7455000000",
+    periodSeconds: 5,
+    balanceBaseUnits: "71000355000000",
     ...over,
   });
 
@@ -228,20 +229,26 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
   // Healthy runway: no funding, cover is the balance itself.
   const healthy = host.planDemoRunway([group({})], employer);
   assert.equal(healthy.action, "none");
-  assert.equal(healthy.requiredChannelLocalBaseUnits, 7_455_000_000n);
+  assert.equal(healthy.requiredChannelLocalBaseUnits, 71_000_355_000_000n);
 
-  // Runway 3, one due: top up 17 paydays back to 20, cover grows.
+  // Runway below the floor: top up back to the target, cover grows.
   const low = host.planDemoRunway(
-    [group({ runwayPeriods: "3", balanceBaseUnits: "1420000000" })],
+    [group({ runwayPeriods: "99999", balanceBaseUnits: "35500000000000" })],
     employer,
   );
   assert.equal(low.action, "topup");
-  assert.equal(low.topUpBaseUnits, 17n * host.DEMO.perPaydayBaseUnits);
+  assert.equal(low.topUpBaseUnits, 100001n * host.DEMO.perPaydayBaseUnits);
   assert.equal(
     low.requiredChannelLocalBaseUnits,
-    1_420_000_000n + 17n * host.DEMO.perPaydayBaseUnits,
+    35_500_000_000_000n + 100001n * host.DEMO.perPaydayBaseUnits,
   );
-  assert.equal(host.formatBaseUnits(low.topUpBaseUnits), "60.35");
+  assert.equal(host.formatBaseUnits(low.topUpBaseUnits), "355003.55");
+
+  // An old-shape demo group from before the 5 second period reseeds.
+  assert.equal(
+    host.planDemoRunway([group({ periodSeconds: 600 })], employer).action,
+    "reseed",
+  );
 
   // Empty with periods piled up: close and reseed, never fund backlog.
   const stale = host.planDemoRunway(

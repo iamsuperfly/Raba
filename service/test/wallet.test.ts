@@ -26,21 +26,83 @@ function setup() {
   return { service, treasury, advance: (ms: number) => { now += ms; } };
 }
 
-test("claim pays 10001 test TUSD on chain once every 24 hours", async () => {
+test("auto top-up fills to 10001 test TUSD once every 24 hours, no signature", async () => {
   const ctx = setup();
-  const first = await ctx.service.claimTestDollar(OWNER);
+  const first = await ctx.service.autoTopUp(OWNER);
   assert.equal(first.wallet.balanceBaseUnits, 10001n * RUSD);
+  assert.equal(first.toppedUpBaseUnits, 10001n * RUSD);
   assert.equal(ctx.treasury.sends[0]?.amountBaseUnits, 10001n * RUSD);
-  assert.ok(first.txHash.startsWith("0x"));
-  await assert.rejects(ctx.service.claimTestDollar(OWNER), /last 24 hours/);
+  assert.ok(first.txHash?.startsWith("0x"));
+  // Repeat inside the window is idempotent: nothing sent.
+  const repeat = await ctx.service.autoTopUp(OWNER);
+  assert.equal(repeat.toppedUpBaseUnits, 0n);
+  assert.equal(repeat.txHash, null);
+  assert.equal(ctx.treasury.sends.length, 1);
+  assert.equal(repeat.wallet.topUpDue, false);
+  assert.ok(repeat.wallet.nextTopUpAt !== undefined);
+  // Spend some into a group, then a day later only the difference
+  // needed to reach 10001 available is sent.
+  const view = ctx.service.createGroup({
+    name: "Spend",
+    employer: OWNER,
+    walletOwned: true,
+    people: [{ name: "Ada", ckbAddress: PAYEE, amountBaseUnits: RUSD }],
+    periodSeconds: 3600,
+    firstPaydayAt: T0,
+    runnerTipBaseUnits: 0n,
+  });
+  await ctx.service.fund(view.group.id, OWNER, 4000n * RUSD);
   ctx.advance(24 * 60 * 60 * 1000);
-  const second = await ctx.service.claimTestDollar(OWNER);
-  assert.equal(second.wallet.balanceBaseUnits, 20002n * RUSD);
+  const second = await ctx.service.autoTopUp(OWNER);
+  assert.equal(second.toppedUpBaseUnits, 4000n * RUSD);
+  assert.equal(second.wallet.balanceBaseUnits, 10001n * RUSD);
+  // At target a day later: nothing sent, next due moves on.
+  ctx.advance(24 * 60 * 60 * 1000);
+  const third = await ctx.service.autoTopUp(OWNER);
+  assert.equal(third.toppedUpBaseUnits, 0n);
+  assert.equal(third.wallet.balanceBaseUnits, 10001n * RUSD);
+  assert.equal(third.wallet.topUpDue, false);
 });
 
-test("own group funds from claimed balance, My Groups runway, tip and held claim on chain", async () => {
+test("legacy manual record migrates and keeps its 24 hour window", async () => {
+  const store = new MemoryStore();
+  store.save({
+    groups: [],
+    payslips: [],
+    runs: [],
+    ledger: [],
+    usedSignatures: [],
+    wallets: [
+      {
+        address: OWNER,
+        balanceBaseUnits: 0n,
+        spentBaseUnits: 0n,
+        totalClaimedBaseUnits: 10001n * RUSD,
+        lastClaimAt: T0,
+        claims: [{ txHash: "0xabc", amountBaseUnits: 10001n * RUSD, timestamp: T0 }],
+      } as never,
+    ],
+  });
+  const treasury = new FakeTreasury();
+  treasury.balances.set(OWNER, 10001n * RUSD);
+  const service = new RabaService({
+    rail: new FakeRail(),
+    store,
+    clock: () => T0 + 60_000,
+    treasury,
+  });
+  const view = await service.walletView(OWNER);
+  assert.equal(view.topUpDue, false);
+  assert.equal(view.nextTopUpAt, T0 + 24 * 60 * 60 * 1000);
+  assert.equal(view.totalToppedUpBaseUnits, 10001n * RUSD);
+  const result = await service.autoTopUp(OWNER);
+  assert.equal(result.toppedUpBaseUnits, 0n);
+  assert.equal(treasury.sends.length, 0);
+});
+
+test("own group funds from topped up balance, My Groups runway, tip and held share on chain", async () => {
   const ctx = setup();
-  await ctx.service.claimTestDollar(OWNER);
+  await ctx.service.autoTopUp(OWNER);
   const view = ctx.service.createGroup({
     name: "Mine",
     employer: OWNER,
@@ -64,9 +126,9 @@ test("own group funds from claimed balance, My Groups runway, tip and held claim
   assert.ok(ctx.treasury.sends.some((send) => send.address === RUNNER && send.amountBaseUnits === RUSD / 2n));
 });
 
-test("held share claims on chain only by its owner", async () => {
+test("held share collects on chain only by its owner", async () => {
   const ctx = setup();
-  await ctx.service.claimTestDollar(OWNER);
+  await ctx.service.autoTopUp(OWNER);
   const view = ctx.service.createGroup({
     name: "Held",
     employer: OWNER,
@@ -80,14 +142,14 @@ test("held share claims on chain only by its owner", async () => {
   const run = await ctx.service.runPayday(id, RUNNER);
   assert.equal(run.run.heldCount, 1);
   const slip = run.payslips[0] as NonNullable<(typeof run.payslips)[0]>;
-  await assert.rejects(ctx.service.claimHeld(id, slip.id, RUNNER), /Only the person/);
+  await assert.rejects(ctx.service.collectHeld(id, slip.id, RUNNER), /Only the person/);
   await ctx.service.fund(id, OWNER, 10n * RUSD);
-  const claimed = await ctx.service.claimHeld(id, slip.id, PAYEE);
-  assert.equal(claimed.status, "claimed");
+  const collected = await ctx.service.collectHeld(id, slip.id, PAYEE);
+  assert.equal(collected.status, "claimed");
   assert.ok(ctx.treasury.sends.some((send) => send.address === PAYEE && send.amountBaseUnits === 2n * RUSD));
 });
 
-test("HTTP rejects unsigned and wrong signature wallet actions", async () => {
+test("HTTP auto top-up needs no signature, money-moving actions do", async () => {
   const ctx = setup();
   const verifier = async (_address: string, _message: string, sig: { signature: string }) =>
     sig.signature === "valid";
@@ -95,17 +157,50 @@ test("HTTP rejects unsigned and wrong signature wallet actions", async () => {
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    const unsigned = await fetch(`${base}/wallets/${OWNER}/claim-test-dollar`, {
+    // Receiving test money needs no signature.
+    const topUp = await fetch(`${base}/wallets/${OWNER}/auto-topup`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
     });
+    assert.equal(topUp.status, 200);
+    const topUpBody = (await topUp.json()) as Record<string, any>;
+    assert.equal(topUpBody.wallet.balanceRUSD, "10001");
+    assert.equal(topUpBody.toppedUpRUSD, "10001");
+    // Repeat is idempotent.
+    const again = await fetch(`${base}/wallets/${OWNER}/auto-topup`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    const againBody = (await again.json()) as Record<string, any>;
+    assert.equal(againBody.toppedUpRUSD, "0");
+    assert.equal(againBody.txHash, null);
+
+    // Funding an own group moves money, so it stays signed.
+    const group = ctx.service.createGroup({
+      name: "Signed",
+      employer: OWNER,
+      walletOwned: true,
+      people: [{ name: "Ada", ckbAddress: PAYEE, amountBaseUnits: RUSD }],
+      periodSeconds: 3600,
+      firstPaydayAt: T0,
+      runnerTipBaseUnits: 0n,
+    });
+    const fundUrl = `${base}/groups/${group.group.id}/fund`;
+    const unsigned = await fetch(fundUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: OWNER, amountRUSD: "10" }),
+    });
     assert.equal(unsigned.status, 401);
     const issuedAt = Date.now();
-    const wrong = await fetch(`${base}/wallets/${OWNER}/claim-test-dollar`, {
+    const wrong = await fetch(fundUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        from: OWNER,
+        amountRUSD: "10",
         auth: {
           issuedAt,
           signature: { signature: "wrong", identity: OWNER, signType: "JoyId" },
@@ -113,10 +208,12 @@ test("HTTP rejects unsigned and wrong signature wallet actions", async () => {
       }),
     });
     assert.equal(wrong.status, 401);
-    const ok = await fetch(`${base}/wallets/${OWNER}/claim-test-dollar`, {
+    const ok = await fetch(fundUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        from: OWNER,
+        amountRUSD: "10",
         auth: {
           issuedAt,
           signature: { signature: "valid", identity: OWNER, signType: "JoyId" },
@@ -124,9 +221,9 @@ test("HTTP rejects unsigned and wrong signature wallet actions", async () => {
       }),
     });
     assert.equal(ok.status, 200);
-    const body = (await ok.json()) as Record<string, any>;
-    assert.equal(body.wallet.balanceRUSD, "10001");
-    assert.ok(actionMessage("claim-test-dollar", OWNER, ["AmountBaseUnits: 1000100000000"], issuedAt).includes("Raba action"));
+    assert.ok(
+      actionMessage("fund-group", OWNER, [`Group: ${group.group.id}`, "AmountBaseUnits: 1000000000"], issuedAt).includes("Raba action"),
+    );
   } finally {
     server.close();
   }
@@ -134,14 +231,18 @@ test("HTTP rejects unsigned and wrong signature wallet actions", async () => {
 
 test("wallet balance reads on chain, spent ledger stops double counting", async () => {
   const ctx = setup();
-  // Claim already on chain, no service record, as after a redeploy
-  // before persistent state. Balance must show without a second claim.
+  // Top-up already on chain, no service record, as after a redeploy
+  // before persistent state. Balance must show, and auto top-up
+  // must send nothing while recording the next due time.
   ctx.treasury.balances.set(OWNER, 10001n * RUSD + RUSD / 20n);
   const view = await ctx.service.walletView(OWNER);
   assert.equal(view.onChainBaseUnits, 10001n * RUSD + RUSD / 20n);
   assert.equal(view.balanceBaseUnits, 10001n * RUSD + RUSD / 20n);
-  assert.equal(view.canClaim, false);
-  await assert.rejects(ctx.service.claimTestDollar(OWNER), /last 24 hours|already holds/);
+  const topUp = await ctx.service.autoTopUp(OWNER);
+  assert.equal(topUp.toppedUpBaseUnits, 0n);
+  assert.equal(topUp.wallet.topUpDue, false);
+  assert.ok(topUp.wallet.nextTopUpAt !== undefined);
+  assert.equal(ctx.treasury.sends.length, 0);
   const group = ctx.service.createGroup({
     name: "On chain",
     employer: OWNER,

@@ -15,13 +15,21 @@ browser tab, with a notice on screen. Demo data resets on reload and is never sh
 A refusal reply from the service (for example payday not due yet) is shown exactly as sent,
 and never falls back to demo data.
 
-Wallet connect is through CCC (`@ckb-ccc/connector-react`) on CKB testnet, JoyID Passkey first,
-MetaMask second and SubWallet when CCC offers it. The connected address is the actor identity:
-employer, runner, or claimant. Employer and claim actions sign a plain action message, checked
-by the service. My Groups lists own groups with countdown, auto-run state, owed periods,
-balance, free balance covers future paydays and held claims. Pages poll every 10 seconds so
-automatic paydays and payslips appear without reload. Claim 10001 test TUSD once every 24 hours on Create or My Groups.
-The demo payday needs no wallet. Every page is readable with no wallet connected.
+Get test wallet is the primary route: one click generates a wallet in the
+browser, stored in that browser only, with no key shown, downloaded,
+exported or recovered anywhere in the app. It signs its own actions in the
+browser. Connect existing wallet is the secondary route, through CCC
+(`@ckb-ccc/connector-react`) on CKB testnet, JoyID Passkey first, MetaMask
+second and SubWallet when CCC offers it. Either wallet is topped up
+automatically to 10001 test TUSD once every 24 hours when it opens or
+connects, with no signature needed to receive. The wallet address is the
+actor identity: employer, runner, or collector. Actions that move money
+sign a plain action message, checked by the service. My Groups lists own
+groups with countdown, auto-run state, owed periods, balance, free balance
+covers future paydays and held pay. The home and demo group pages poll
+every 2 seconds so the 5 second demo payday and its payslips appear
+without reload, and demo receipts show the last 5 paydays only. The demo
+payday needs no wallet. Every page is readable with no wallet.
 
 ## Service API contract (canonical) and web translation
 
@@ -69,8 +77,12 @@ Service rules the translation relies on:
 | `POST /groups/:id/handover/cancel` | employer header | `{ group }` |
 | `POST /groups/:id/handover/accept` | `{ newEmployer }` | `{ group }` |
 | `POST /groups/:id/run` | `{ runner }` | `{ run, payslips, group }`, refusal is an error status |
-| `POST /groups/:id/claim` | `{ payslipId, claimant }` | `{ payslip, group }` |
-| `GET /groups/:id/payslips` | | `{ payslips }`, runner tips included with `kind: "tip"` |
+| `POST /groups/:id/collect-held` | `{ payslipId, collector }` | `{ payslip, group }` |
+| `GET /groups/:id/payslips` | optional `?limit=25` for the demo group | `{ payslips }`, runner tips included with `kind: "tip"` |
+| `GET /wallets/:address` | | `{ wallet }` with balance, committed, available and next refill |
+| `POST /wallets/:address/auto-topup` | `{}` no signature to receive | `{ wallet, toppedUpBaseUnits, txHash, explorerUrl }` |
+| `GET /wallets/:address/groups` | | `{ groups }` |
+| `GET /wallets/:address/held` | | `{ payslips }` held for this wallet |
 | `GET /groups/:id/proof` | | `{ group, totals, runs, payslips, ledger }` |
 
 Notes on individual calls:
@@ -83,14 +95,17 @@ Notes on individual calls:
   that name cannot be delivered and stays held under it, so connect a wallet to earn the tip.
 - Close is confirmed by typing the group name. The service close call takes no confirmation,
   so the client reads the live group and checks the typed name before sending the close.
-- The web app claims held pay by person. The client fetches the payslips, finds that person's
-  oldest held payslip, and claims it by `payslipId` with the connected address as claimant.
-  The service refuses in plain words if the claimant is not the person the share belongs to.
+- The web app collects held pay by person. The client fetches the payslips, finds that person's
+  oldest held payslip, and collects it by `payslipId` with the wallet address as collector.
+  The service refuses in plain words if the collector is not the person the share belongs to.
 - A refused run is translated into the web run result
   `{ ok: false, reason, payslips: [], tipCents: 0, nextPaydayAt }` so the page shows the plain
   reason. A successful run returns the person payslips only, with the tip as `tipCents`.
-- The header and footer Proof links point at the first group from `GET /groups`, never a
-  fixed id. With no group yet they point home.
+- The header and footer Proof links point at the healthiest open group
+  from `GET /groups`, demo group first, never a fixed id. With no group
+  yet they point home. Group lists do not fetch payslips per group; the
+  one group being looked at loads its payslips, capped at the last 25
+  for the demo group.
 
 ### Web shapes and derived fields
 
@@ -104,8 +119,8 @@ How each field is derived from the service group:
 - `employerAddress` is `employer`, `pendingEmployerAddress` is `pendingEmployer`, `status`
   is `closed` when the service `closed` flag is set, else `open`. People are always
   `active: true`, because the service removes people outright instead of deactivating them.
-  Each person's `heldCents` is the sum of their held payslips, so group reads also fetch
-  `GET /groups/:id/payslips`.
+  Each person's `heldCents` is the sum of their held payslips, so a
+  single group read also fetches `GET /groups/:id/payslips`.
 - The money split: service `owedBaseUnits` already includes held money and service
   `freeBaseUnits` is floored at zero. The web identity is
   `freeCents = balanceCents - owedCents - heldCents`, where `owedCents` is the unpaid
@@ -125,18 +140,18 @@ How each field is derived from the service group:
   payday is unpaid, or the group is closed. `scheduleLockReason` says which, in plain words.
 
 Payslip: `{ id, groupId, personId, personName, address, periodIndex, amountCents,
-status: "paid" | "held" | "claimed", at, paymentHash, explorerUrl, runnerAddress }`.
+status: "paid" | "held" | "claimed", at, paymentHash, explorerUrl, runnerAddress }`. A collected share keeps the stored status `claimed` and is shown as Paid.
 Service periods count from 0 and web payday numbers count from 1, so `periodIndex` is the
 service `period` plus 1. Runner tip payslips are included in payslip lists, named
 `Runner tip`, with the runner as the address and an empty `personId`. The payment hash is a
 Fiber payment hash, not a CKB transaction, so `explorerUrl` is always null unless the
 service one day sends a real CKB transaction hash. Nullable fields are `null`, never missing.
 
-Ledger entry: `{ id, at, kind: "fund" | "pay" | "held" | "tip" | "withdraw" | "claim",
+Ledger entry: `{ id, at, kind: "fund" | "pay" | "held" | "tip" | "withdraw" | "collected",
 amountCents, personName, paymentHash, explorerUrl, runnerAddress,
 runnerKind: "ours" | "outside" | null, note }`. Service ledger kinds map as `fund` to fund,
 `withdraw` to withdraw, `payment_paid` to pay, `payment_held` to held, `payment_claimed` to
-claim, `tip_paid` and `tip_held` to tip, and `tip_claimed` to claim. The runner and whether
+collected, `tip_paid` and `tip_held` to tip, and `tip_claimed` to collected. The runner and whether
 the runner is ours come from the payslip and run records in the proof data. Fund and withdraw
 entries have no runner. `explorerUrl` is null for the same reason as payslips.
 
@@ -144,12 +159,14 @@ Proof: `{ groupId, verified, checks, totals, runners, ledger }`. The service sen
 runs with an `ours` flag, payslips and the full ledger, and the client works the checks out
 from that data in base units:
 
-- Paid once, in order: run periods run 0, 1, 2 with no gaps, no person appears twice in one
-  payday, and each payday's payslips match its paid and held counts.
+- Paid once, in order: kept run periods are consecutive with no gaps
+  (the demo keeps its last runs in full and totals older paydays, so the
+  first kept payday is not always payday 1), no person appears twice in
+  one payday, and each payday's payslips match its paid and held counts.
 - Payslip match: every payslip matches a ledger entry of the right kind and amount, and paid
-  or claimed payslips also match by payment hash.
+  payslips also match by payment hash.
 - Every cent accounted: funded net of withdrawals equals paid plus held plus runner tips
-  plus free plus owed. Paid is people paid plus held shares later claimed, runner tips are
+  plus free plus owed. Paid is people paid plus held shares later collected, runner tips are
   tips paid plus tips still held, held is held shares for people, and free and owed follow
   the group identity above.
 - Second run refused: derived from the schedule state. It passes when no started payday is
@@ -162,7 +179,7 @@ from the service `ours` flag. `verified` is true only when every check passes.
 
 Fields the service sends that the web shapes do not carry: `hasInvoice`, payslip
 `failureReason`, `attempts` and `feeBaseUnits`, run paid and held counts (used in the checks),
-ledger `period` and `payslipId` (used to join records), and the split of claimed and held
+ledger `period` and `payslipId` (used to join records), and the split of collected and held
 tip totals (folded into paid and runner tips). Nothing the pages show is invented: a field
 with no service source is derived as documented above or left null.
 

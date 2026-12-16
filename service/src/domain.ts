@@ -5,7 +5,7 @@
 // Plain rules enforced here:
 // - A group holds 1 to 100 people, each paid a set amount per period.
 // - Payday runs automatically: the service checks due groups every
-//   minute and runs them, oldest owed period first. Anyone can also
+//   second and runs them, oldest owed period first. Anyone can also
 //   run a due payday manually and earn the runner tip. On an automatic
 //   run the tip goes to the Raba service runner, labelled plainly.
 // - Each person is paid exactly once per period, in stored order.
@@ -13,9 +13,10 @@
 // - The period counter advances before any payment is attempted, so a
 //   second run for the same period is refused.
 // - If paying one person fails, that share is held for that person to
-//   claim later. Everyone else is still paid. Only that person can claim.
+//   collect later. Everyone else is still paid. Only that person can
+//   collect it.
 // - If the runner tip fails after people are paid, the tip is held for
-//   the runner to claim. People are never paid twice to fix a tip.
+//   the runner to collect. People are never paid twice to fix a tip.
 // - Money owed for a started period cannot be withdrawn. Only free
 //   balance can. Owed is unpaid started periods times (period total plus
 //   tip), plus everything held. Free is balance minus owed, floor zero.
@@ -35,14 +36,18 @@ import type { PaymentRail, PayTarget } from "./rail.ts";
 import type { Treasury } from "./treasury.ts";
 import type { Store } from "./store.ts";
 import {
+  DEMO_GROUP_NAME,
+  DEMO_KEPT_PAYSLIPS,
+  DEMO_KEPT_RUNS,
+  DEMO_PERIOD_SECONDS,
   DomainError,
   MAX_PEOPLE,
   MAX_PERIOD_SECONDS,
   MAX_RUNNER_TIP_BASE_UNITS,
   MIN_PERIOD_SECONDS,
-  TEST_DOLLAR_CLAIM_BASE_UNITS,
+  TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS,
   SERVICE_RUNNER,
-  TEST_DOLLAR_CLAIM_COOLDOWN_MS,
+  TEST_DOLLAR_TOPUP_WINDOW_MS,
   type Group,
   type LedgerEntry,
   type LedgerKind,
@@ -67,6 +72,9 @@ export interface CreateGroupInput {
   employer: string;
   walletOwned?: boolean;
   autoRun?: boolean;
+  // Only the service seed (loopback) may create the 5 second demo
+  // group. User groups keep the 60 second floor.
+  allowShortPeriod?: boolean;
   people: PersonInput[];
   periodSeconds: number;
   firstPaydayAt: number;
@@ -97,7 +105,7 @@ export interface ProofData {
     fundedBaseUnits: bigint;
     withdrawnBaseUnits: bigint;
     paidToPeopleBaseUnits: bigint;
-    claimedBaseUnits: bigint;
+    collectedBaseUnits: bigint;
     heldBaseUnits: bigint;
     tipsPaidBaseUnits: bigint;
     tipsHeldBaseUnits: bigint;
@@ -139,6 +147,16 @@ export class RabaService {
     this.state = this.store.load();
     this.state.wallets ??= [];
     this.state.usedSignatures ??= [];
+    // Migrate old wallet records and bound demo history on boot, so a
+    // redeploy onto existing state starts from the approved shape.
+    let migrated = false;
+    for (const wallet of this.state.wallets) {
+      if (this.migrateWallet(wallet)) migrated = true;
+    }
+    for (const group of this.state.groups) {
+      if (this.pruneDemoHistory(group)) migrated = true;
+    }
+    if (migrated) this.save();
   }
 
   signatureUsed(hash: string): boolean {
@@ -150,17 +168,50 @@ export class RabaService {
     this.save();
   }
 
+  // Old records used the manual flow names. Move them onto the
+  // top-up names once, keeping the same 24 hour window and totals,
+  // so a wallet topped up yesterday is not topped up again today.
+  private migrateWallet(wallet: WalletAccount): boolean {
+    let changed = false;
+    if (wallet.totalToppedUpBaseUnits === undefined) {
+      wallet.totalToppedUpBaseUnits = wallet.totalClaimedBaseUnits ?? 0n;
+      changed = true;
+    }
+    if (wallet.lastTopUpAt === undefined && wallet.lastClaimAt !== undefined) {
+      wallet.lastTopUpAt = wallet.lastClaimAt;
+      changed = true;
+    }
+    if (!Array.isArray(wallet.topUps)) {
+      wallet.topUps = wallet.claims ?? [];
+      changed = true;
+    }
+    if (wallet.totalClaimedBaseUnits !== undefined) {
+      delete wallet.totalClaimedBaseUnits;
+      changed = true;
+    }
+    if (wallet.lastClaimAt !== undefined) {
+      delete wallet.lastClaimAt;
+      changed = true;
+    }
+    if (wallet.claims !== undefined) {
+      delete wallet.claims;
+      changed = true;
+    }
+    return changed;
+  }
+
   walletAccount(address: string): WalletAccount {
     let wallet = this.state.wallets.find((item) => item.address === address);
     if (!wallet) {
       wallet = {
         address,
         balanceBaseUnits: 0n,
-        totalClaimedBaseUnits: 0n,
-        claims: [],
+        totalToppedUpBaseUnits: 0n,
+        topUps: [],
       };
       this.state.wallets.push(wallet);
     }
+    this.migrateWallet(wallet);
     return wallet;
   }
 
@@ -186,103 +237,100 @@ export class RabaService {
     const committed = this.committedOf(wallet.address);
     if (committed !== undefined) return committed;
     if (wallet.spentBaseUnits !== undefined) return wallet.spentBaseUnits;
-    // Migrate legacy mirrored credit: claimed minus available was spent.
-    const spent = wallet.totalClaimedBaseUnits - wallet.balanceBaseUnits;
+    // Migrate legacy mirrored credit: topped up minus available was spent.
+    const spent = (wallet.totalToppedUpBaseUnits ?? 0n) - wallet.balanceBaseUnits;
     return spent > 0n ? spent : 0n;
   }
 
   async walletView(address: string) {
     const wallet = this.state.wallets.find((item) => item.address === address);
+    if (wallet) this.migrateWallet(wallet);
     const spentBaseUnits = this.spentOf(wallet);
     // Balance truth is on chain. Without a treasury (plain local run)
     // fall back to the legacy stored credit so local demos still work.
     const onChainBaseUnits = this.treasury
       ? await this.treasury.balanceOf(address)
       : (wallet?.balanceBaseUnits ?? 0n) + spentBaseUnits;
-    // A wallet already holding a full claim on chain with no claim
-    // record (for example the record was lost before persistent state)
-    // is treated as already claimed, so nobody needs a second claim
-    // and the 24 hour cooldown still holds from first observation.
-    if (
-      this.treasury &&
-      wallet?.lastClaimAt === undefined &&
-      onChainBaseUnits >= TEST_DOLLAR_CLAIM_BASE_UNITS
-    ) {
-      const account = this.walletAccount(address);
-      account.lastClaimAt = this.clock();
-      if (account.totalClaimedBaseUnits < TEST_DOLLAR_CLAIM_BASE_UNITS) {
-        account.totalClaimedBaseUnits = TEST_DOLLAR_CLAIM_BASE_UNITS;
-      }
-      account.spentBaseUnits = spentBaseUnits;
-      this.save();
-    }
-    const current = this.state.wallets.find((item) => item.address === address);
     const now = this.clock();
-    const nextClaimAt =
-      current?.lastClaimAt !== undefined
-        ? current.lastClaimAt + TEST_DOLLAR_CLAIM_COOLDOWN_MS
+    const nextTopUpAt =
+      wallet?.lastTopUpAt !== undefined
+        ? wallet.lastTopUpAt + TEST_DOLLAR_TOPUP_WINDOW_MS
         : undefined;
     const balanceBaseUnits =
       onChainBaseUnits > spentBaseUnits ? onChainBaseUnits - spentBaseUnits : 0n;
     return {
       address,
       // Available to fund own groups: on-chain balance minus spent.
+      // This available figure is what the daily top-up refills.
       balanceBaseUnits,
       onChainBaseUnits,
       spentBaseUnits,
-      totalClaimedBaseUnits: current?.totalClaimedBaseUnits ?? 0n,
-      lastClaimAt: current?.lastClaimAt,
-      nextClaimAt,
-      canClaim: nextClaimAt === undefined || now >= nextClaimAt,
-      claimAmountBaseUnits: TEST_DOLLAR_CLAIM_BASE_UNITS,
-      claims: current?.claims ?? [],
+      totalToppedUpBaseUnits: wallet?.totalToppedUpBaseUnits ?? 0n,
+      lastTopUpAt: wallet?.lastTopUpAt,
+      nextTopUpAt,
+      topUpDue: nextTopUpAt === undefined || now >= nextTopUpAt,
+      topUpTargetBaseUnits: TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS,
+      topUps: wallet?.topUps ?? [],
     };
   }
 
-  async claimTestDollar(address: string) {
+  // Automatic test money. Called by the web app when a test wallet is
+  // created or opened, and when an existing wallet connects or opens.
+  // No signature to receive. At most once every 24 hours per wallet,
+  // it sends only the difference needed to bring the available
+  // balance back to 10001 test TUSD. A wallet already at or above
+  // the target gets nothing and its next due time is recorded.
+  // Idempotent: a repeat call inside the window sends nothing.
+  async autoTopUp(address: string) {
     const who = requireText(address, "Connect your wallet first.");
+    if (!who.startsWith("ckt1")) {
+      throw new DomainError("That wallet address is not a CKB testnet address.", 400);
+    }
     return this.withLock(`wallet:${who}`, async () => {
       const wallet = this.walletAccount(who);
       const now = this.clock();
-      if (
-        wallet.lastClaimAt !== undefined &&
-        now < wallet.lastClaimAt + TEST_DOLLAR_CLAIM_COOLDOWN_MS
-      ) {
-        throw new DomainError(
-          "You already claimed test TUSD in the last 24 hours. Claim again after the cooldown.",
-          409,
-        );
+      const before = await this.walletView(who);
+      if (!before.topUpDue) {
+        return { wallet: before, toppedUpBaseUnits: 0n, txHash: null as string | null };
       }
       if (!this.treasury) {
-        throw new DomainError("Test TUSD claiming is not set up on this service yet.", 503);
+        throw new DomainError("Test TUSD top-up is not set up on this service yet.", 503);
       }
-      // No claim record but a full claim already on chain: do not send
-      // a second claim. walletView records the cooldown from here.
-      if (wallet.lastClaimAt === undefined) {
-        const onChain = await this.treasury.balanceOf(who);
-        if (onChain >= TEST_DOLLAR_CLAIM_BASE_UNITS) {
-          await this.walletView(who);
-          throw new DomainError(
-            "Your wallet already holds the test TUSD claim on chain. No second claim is needed.",
-            409,
-          );
+      const shortfall =
+        TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS > before.balanceBaseUnits
+          ? TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS - before.balanceBaseUnits
+          : 0n;
+      if (shortfall === 0n) {
+        // Already at or above target, including a wallet funded
+        // before records existed. Send nothing, start the window.
+        wallet.spentBaseUnits = before.spentBaseUnits;
+        wallet.lastTopUpAt = now;
+        if (wallet.totalToppedUpBaseUnits < TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS) {
+          wallet.totalToppedUpBaseUnits = TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS;
         }
+        this.save();
+        return { wallet: await this.walletView(who), toppedUpBaseUnits: 0n, txHash: null as string | null };
       }
-      const { txHash } = await this.treasury.send(
-        who,
-        TEST_DOLLAR_CLAIM_BASE_UNITS,
-        "Raba test TUSD claim",
-      );
-      wallet.spentBaseUnits = this.spentOf(wallet);
-      wallet.totalClaimedBaseUnits += TEST_DOLLAR_CLAIM_BASE_UNITS;
-      wallet.lastClaimAt = now;
-      wallet.claims.push({
-        txHash,
-        amountBaseUnits: TEST_DOLLAR_CLAIM_BASE_UNITS,
-        timestamp: now,
-      });
+      let txHash: string;
+      try {
+        ({ txHash } = await this.treasury.send(
+          who,
+          shortfall,
+          "Raba test TUSD top-up",
+        ));
+      } catch (error) {
+        if (error instanceof DomainError) throw error;
+        throw new DomainError(
+          "The test TUSD top-up could not be sent yet. Open the wallet again to retry.",
+          503,
+        );
+      }
+      wallet.spentBaseUnits = before.spentBaseUnits;
+      wallet.totalToppedUpBaseUnits += shortfall;
+      wallet.lastTopUpAt = now;
+      wallet.topUps.push({ txHash, amountBaseUnits: shortfall, timestamp: now });
       this.save();
-      return { wallet: await this.walletView(who), txHash };
+      return { wallet: await this.walletView(who), toppedUpBaseUnits: shortfall, txHash };
     });
   }
 
@@ -306,7 +354,7 @@ export class RabaService {
     );
   }
 
-  // One queue per group. Run payday, claim, withdraw and schedule changes
+  // One queue per group. Run payday, collect, withdraw and schedule changes
   // for the same group never overlap, so a double click or two callers at
   // once cannot pay a period twice.
   private withLock<T>(groupId: string, work: () => Promise<T>): Promise<T> {
@@ -319,7 +367,97 @@ export class RabaService {
     return next;
   }
 
+  isDemoGroup(group: Group): boolean {
+    return group.name === DEMO_GROUP_NAME && !group.walletOwned;
+  }
+
+  // Bound demo history. At a 5 second period the demo would write
+  // about 17,000 paydays a day into stored state. Keep the last
+  // DEMO_KEPT_PAYSLIPS finished payslips and DEMO_KEPT_RUNS runs in
+  // full, keep every held share (held money is still owed), and
+  // total older finished payslips into one aggregate ledger entry
+  // per kind, so proof totals still add up to the cent. User groups
+  // are never pruned.
+  private pruneDemoHistory(group: Group): boolean {
+    if (!this.isDemoGroup(group)) return false;
+    let changed = false;
+    const slips = this.state.payslips
+      .filter((slip) => slip.groupId === group.id)
+      .sort((a, b) => a.period - b.period || a.timestamp - b.timestamp);
+    const finished = slips.filter((slip) => slip.status !== "held");
+    const excess = finished.length - DEMO_KEPT_PAYSLIPS;
+    const pruneIds = new Set<string>();
+    if (excess > 0) {
+      for (const slip of finished.slice(0, excess)) pruneIds.add(slip.id);
+    }
+    // Fund entries also grow with top-ups. Keep the last five in
+    // full and total older ones the same way.
+    const fundEntries = this.state.ledger.filter(
+      (entry) =>
+        entry.groupId === group.id &&
+        entry.kind === "fund" &&
+        !entry.id.startsWith("demo-archive:"),
+    );
+    const fundExcess = fundEntries.length - 5;
+    const pruneEntryIds = new Set<string>();
+    if (fundExcess > 0) {
+      for (const entry of fundEntries.slice(0, fundExcess)) {
+        pruneEntryIds.add(entry.id);
+      }
+    }
+    if (pruneIds.size > 0 || pruneEntryIds.size > 0) {
+      const totals = new Map<LedgerKind, bigint>();
+      const keptLedger: LedgerEntry[] = [];
+      for (const entry of this.state.ledger) {
+        const pruned =
+          entry.groupId === group.id &&
+          ((entry.payslipId !== undefined && pruneIds.has(entry.payslipId)) ||
+            pruneEntryIds.has(entry.id));
+        if (pruned) {
+          totals.set(entry.kind, (totals.get(entry.kind) ?? 0n) + entry.amountBaseUnits);
+        } else {
+          keptLedger.push(entry);
+        }
+      }
+      for (const [kind, amount] of totals) {
+        const archiveId = `demo-archive:${group.id}:${kind}`;
+        const existing = keptLedger.find((entry) => entry.id === archiveId);
+        if (existing) {
+          existing.amountBaseUnits += amount;
+          existing.timestamp = this.clock();
+        } else {
+          keptLedger.push({
+            id: archiveId,
+            groupId: group.id,
+            kind,
+            amountBaseUnits: amount,
+            counterparty: "Demo crew",
+            timestamp: this.clock(),
+            note: `Earlier demo paydays totalled to keep the demo light. The last ${DEMO_KEPT_PAYSLIPS} payslips are kept in full.`,
+          });
+        }
+      }
+      this.state.ledger = keptLedger;
+      if (pruneIds.size > 0) {
+        this.state.payslips = this.state.payslips.filter(
+          (slip) => !pruneIds.has(slip.id),
+        );
+      }
+      changed = true;
+    }
+    const runs = this.state.runs
+      .filter((run) => run.groupId === group.id)
+      .sort((a, b) => a.period - b.period || a.timestamp - b.timestamp);
+    if (runs.length > DEMO_KEPT_RUNS) {
+      const drop = new Set(runs.slice(0, runs.length - DEMO_KEPT_RUNS).map((run) => run.id));
+      this.state.runs = this.state.runs.filter((run) => !drop.has(run.id));
+      changed = true;
+    }
+    return changed;
+  }
+
   private save(): void {
+    for (const group of this.state.groups) this.pruneDemoHistory(group);
     this.store.save(this.state);
   }
 
@@ -483,11 +621,16 @@ export class RabaService {
         `A group can hold at most ${MAX_PEOPLE} people.`,
       );
     }
+    const minPeriod = input.allowShortPeriod
+      ? DEMO_PERIOD_SECONDS
+      : MIN_PERIOD_SECONDS;
     if (
       !Number.isInteger(input.periodSeconds) ||
-      input.periodSeconds < MIN_PERIOD_SECONDS
+      input.periodSeconds < minPeriod
     ) {
-      throw new DomainError("Payday must be at least 60 seconds apart.");
+      throw new DomainError(
+        `Payday must be at least ${minPeriod} seconds apart.`,
+      );
     }
     if (input.periodSeconds > MAX_PERIOD_SECONDS) {
       throw new DomainError("Payday can be at most 366 days apart.");
@@ -574,7 +717,7 @@ export class RabaService {
         const view = await this.walletView(funder);
         if (view.balanceBaseUnits < amountBaseUnits) {
           throw new DomainError(
-            "Your wallet TUSD balance on chain, minus TUSD already committed to groups, is below that amount. Claim test TUSD first, or fund a smaller amount.",
+            "Your wallet TUSD balance on chain, minus TUSD already committed to groups, is below that amount. Your wallet is topped up to 10001 test TUSD automatically once a day, or fund a smaller amount.",
             409,
           );
         }
@@ -972,7 +1115,10 @@ export class RabaService {
 
       let paidCount = 0;
       let heldCount = 0;
-      for (const [index, person] of group.people.entries()) {
+      // The demo pays every 5 seconds, so its people are paid in
+      // parallel over the demo channel. User groups keep paying in
+      // stored order, one at a time. Payslip order never changes.
+      const payPerson = async (index: number, person: Person) => {
         const slip = payslips[index] as Payslip;
         slip.attempts += 1;
         const result = insufficient
@@ -1002,15 +1148,24 @@ export class RabaService {
             "payment_held",
             person.amountBaseUnits,
             person.name,
-            `Payday period ${period + 1} held for ${person.name} to claim.`,
+            `Payday period ${period + 1} held for ${person.name} to collect.`,
             { period, payslipId: slip.id },
           );
         }
         this.save();
+      };
+      if (this.isDemoGroup(group)) {
+        await Promise.all(
+          group.people.map((person, index) => payPerson(index, person)),
+        );
+      } else {
+        for (const [index, person] of group.people.entries()) {
+          await payPerson(index, person);
+        }
       }
 
       // Runner tip last. If it fails, it stays held for the runner to
-      // claim. People are not paid again to fix a tip.
+      // collect. People are not paid again to fix a tip.
       let tipStatus: RunRecord["tipStatus"] = "none";
       if (tipSlip) {
         tipSlip.attempts += 1;
@@ -1055,7 +1210,7 @@ export class RabaService {
             "tip_held",
             group.runnerTipBaseUnits,
             runnerAddress,
-            `Runner tip for period ${period + 1} held for the runner to claim.`,
+            `Runner tip for period ${period + 1} held for the runner to collect.`,
             { period, payslipId: tipSlip.id },
           );
         }
@@ -1079,15 +1234,19 @@ export class RabaService {
     });
   }
 
-  // Automatic runner. Called every minute by the server. Runs every
-  // due group with auto-run on, oldest owed period first, exactly once
-  // through the same runPayday rules as a manual run. Insufficient
-  // balance becomes held and owed, never an auto debit from any wallet.
-  // A cap per call keeps one tick bounded; the next tick continues.
+  // Automatic runner. Called every second by the server, so the
+  // 5 second demo payday lands on time. Runs every due group with
+  // auto-run on, oldest owed period first, exactly once through the
+  // same runPayday rules as a manual run. Missed periods catch up
+  // oldest first. Insufficient balance becomes held and owed, never
+  // an auto debit from any wallet. Caps per group and per call keep
+  // one tick bounded; the next tick continues the catch-up.
   async autoRunDue(maxRuns = 100): Promise<RunResult[]> {
     const results: RunResult[] = [];
     for (const group of [...this.state.groups]) {
-      while (results.length < maxRuns) {
+      let groupRuns = 0;
+      while (results.length < maxRuns && groupRuns < 20) {
+        groupRuns += 1;
         const current = this.state.groups.find((item) => item.id === group.id);
         if (!current || !this.autoRunEnabled(current)) break;
         if (this.view(current).unpaidStartedPeriods === 0) break;
@@ -1104,10 +1263,10 @@ export class RabaService {
     return results;
   }
 
-  async claimHeld(
+  async collectHeld(
     groupId: string,
     payslipId: string,
-    claimant: string,
+    collector: string,
     target?: { nodePubkey?: string; ckbAddress?: string; invoice?: string },
   ): Promise<Payslip> {
     return this.withLock(groupId, async () => {
@@ -1117,17 +1276,17 @@ export class RabaService {
       );
       if (!slip) throw new DomainError("That payslip was not found.", 404);
       if (slip.status === "claimed") {
-        throw new DomainError("This share has already been claimed.", 409);
+        throw new DomainError("This share has already been collected.", 409);
       }
       if (slip.status === "paid") {
         throw new DomainError("This share was already paid.", 409);
       }
-      const who = requireText(claimant, "Add who is claiming this share.");
+      const who = requireText(collector, "Add who is collecting this share.");
       if (!slip.claimableBy.includes(who)) {
         throw new DomainError(
           slip.kind === "tip"
-            ? "Only the runner who earned this tip can claim it."
-            : "Only the person this share belongs to can claim it.",
+            ? "Only the runner who earned this tip can collect it."
+            : "Only the person this share belongs to can collect it.",
           403,
         );
       }
@@ -1140,14 +1299,14 @@ export class RabaService {
           ckbAddress: target?.ckbAddress ?? who,
           invoice: target?.invoice,
         },
-        `Raba held share claim, ${group.name}, period ${slip.period + 1}`,
-        `${slip.id}:claim:${slip.attempts}`,
+        `Raba held share, ${group.name}, period ${slip.period + 1}`,
+        `${slip.id}:collect:${slip.attempts}`,
       );
       if (!result.ok) {
         slip.failureReason = result.reason;
         this.save();
         throw new DomainError(
-          `The claim could not be sent yet. ${result.reason} The share stays held.`,
+          `That share could not be sent yet. ${result.reason} The share stays held.`,
           409,
         );
       }
@@ -1162,7 +1321,7 @@ export class RabaService {
         slip.kind === "tip" ? "tip_claimed" : "payment_claimed",
         slip.amountBaseUnits,
         slip.personName,
-        `Held share for period ${slip.period + 1} claimed.`,
+        `Held share for period ${slip.period + 1} collected.`,
         { period: slip.period, payslipId: slip.id, paymentHash: result.paymentHash },
       );
       this.save();
@@ -1215,7 +1374,7 @@ export class RabaService {
         fundedBaseUnits: sum(["fund"]),
         withdrawnBaseUnits: sum(["withdraw"]),
         paidToPeopleBaseUnits: sum(["payment_paid"]),
-        claimedBaseUnits: sum(["payment_claimed"]),
+        collectedBaseUnits: sum(["payment_claimed"]),
         heldBaseUnits: slips
           .filter((slip) => slip.status === "held" && slip.kind === "person")
           .reduce((total, slip) => total + slip.amountBaseUnits, 0n),

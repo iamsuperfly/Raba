@@ -9,8 +9,8 @@
 //   string of RUSD base units, and udt_type_script names the RUSD token.
 // - A CKB address on its own cannot receive a keysend payment, because
 //   keysend needs a node pubkey. That payment fails in plain words and
-//   the share is held for the person to claim with a node pubkey or an
-//   invoice later.
+//   the share is held for the person to collect with a node pubkey or
+//   an invoice later.
 // - After send_payment we poll get_payment with the payment hash until
 //   the status is Success or Failed, or the timeout passes. A timeout is
 //   reported as a failure to the caller, and the share is held. The
@@ -105,7 +105,7 @@ export class FiberRail implements PaymentRail {
     this.rusdTypeScript = options.rusdTypeScript;
     this.assetSymbol = options.assetSymbol ?? "RUSD";
     this.timeoutMs = options.timeoutMs ?? 60_000;
-    this.pollIntervalMs = options.pollIntervalMs ?? 1_000;
+    this.pollIntervalMs = options.pollIntervalMs ?? 250;
     this.fetchFn = options.fetchFn ?? fetch;
     this.sleepFn =
       options.sleepFn ??

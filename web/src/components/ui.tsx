@@ -25,7 +25,17 @@ function useProofPath(): string {
       api
         .listGroups()
         .then(({ groups }) => {
-          const next = groups[0] ? `/proof/${groups[0].id}` : "/";
+          const ranked = [...groups].sort((a, b) => {
+            const openRank = Number(b.status === "open") - Number(a.status === "open");
+            if (openRank !== 0) return openRank;
+            const demoRank =
+              Number(b.name === "Demo crew") - Number(a.name === "Demo crew");
+            if (demoRank !== 0) return demoRank;
+            if (b.runwayPaydays !== a.runwayPaydays)
+              return b.runwayPaydays - a.runwayPaydays;
+            return b.createdAt.localeCompare(a.createdAt);
+          });
+          const next = ranked[0] ? `/proof/${ranked[0].id}` : "/";
           proofPathCache = { at: Date.now(), path: next };
           if (live) setPath(next);
         })
@@ -128,7 +138,9 @@ export function Header({ route }: { route: string }) {
               <>
                 <span className="hidden text-right sm:block">
                   <span className="block text-[11px] font-semibold uppercase tracking-wider text-cream/60">
-                    {wallet.walletName ?? "Wallet"} on CKB testnet
+                    {wallet.kind === "test"
+                      ? "Test wallet, this browser only"
+                      : `${wallet.walletName ?? "Wallet"} on CKB testnet`}
                   </span>
                   <span className="block font-mono text-xs font-bold text-cream" title={wallet.address}>
                     {shortAddress(wallet.address)}
@@ -142,12 +154,21 @@ export function Header({ route }: { route: string }) {
                 </button>
               </>
             ) : (
-              <button
-                onClick={wallet.connect}
-                className="press whitespace-nowrap border border-pine bg-pine px-3.5 py-2 text-sm font-bold text-cream hover:bg-pine-deep sm:px-4"
-              >
-                Connect wallet
-              </button>
+              <>
+                <button
+                  onClick={() => void wallet.getTestWallet()}
+                  className="press whitespace-nowrap border border-pine bg-pine px-3.5 py-2 text-sm font-bold text-cream hover:bg-pine-deep sm:px-4"
+                >
+                  {wallet.hasTestWallet ? "Open test wallet" : "Get test wallet"}
+                </button>
+                <button
+                  onClick={wallet.connect}
+                  className="press whitespace-nowrap border border-cream/40 px-3 py-2 text-sm font-bold text-cream hover:bg-pine-deep sm:px-3.5"
+                >
+                  <span className="sm:hidden">Connect</span>
+                  <span className="hidden sm:inline">Connect existing wallet</span>
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -269,7 +290,7 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
         {slip.status === "held" ? (
           <Stamp>Held</Stamp>
         ) : (
-          <Stamp animate={animate} delayMs={delayMs + 180}>{slip.status === "claimed" ? "Claimed" : "Paid"}</Stamp>
+          <Stamp animate={animate} delayMs={delayMs + 180}>Paid</Stamp>
         )}
       </div>
       <p className="mt-3 font-mono text-[26px] font-bold leading-none text-pine">
@@ -299,7 +320,7 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
           </div>
         )}
         {slip.status === "held" && (
-          <p className="pt-1 font-medium text-pine">This share is safe in the group. It can be claimed any time.</p>
+          <p className="pt-1 font-medium text-pine">This share is safe in the group. It can be collected any time.</p>
         )}
       </dl>
     </article>
@@ -330,12 +351,15 @@ export function PayslipPeriods({
   slips,
   peopleIds,
   animate = false,
+  maxPeriods,
 }: {
   slips: Payslip[];
   peopleIds: string[];
   animate?: boolean;
+  // Demo receipts show the last 5 paydays only, with no older list.
+  maxPeriods?: number;
 }) {
-  const [shownPeriods, setShownPeriods] = React.useState(3);
+  const [shownPeriods, setShownPeriods] = React.useState(maxPeriods ?? 3);
   const ordered = orderPayslips(slips, peopleIds);
   const periods: { period: number; slips: Payslip[] }[] = [];
   for (const slip of ordered) {
@@ -343,19 +367,15 @@ export function PayslipPeriods({
     if (last && last.period === slip.periodIndex) last.slips.push(slip);
     else periods.push({ period: slip.periodIndex, slips: [slip] });
   }
-  const visible = periods.slice(0, shownPeriods);
-  const older = periods.length - visible.length;
+  const visible = periods.slice(0, maxPeriods ?? shownPeriods);
+  const older = maxPeriods ? 0 : periods.length - visible.length;
   return (
     <div className="mt-6 space-y-8">
       {visible.map(({ period, slips: periodSlips }) => {
         const total = periodSlips.reduce((sum, s) => sum + s.amountCents, 0);
         const held = periodSlips.filter((s) => s.status === "held").length;
         const date = periodSlips.reduce((min, s) => (s.at < min ? s.at : min), periodSlips[0].at);
-        const state = held
-          ? `${held} held safe to claim`
-          : periodSlips.every((s) => s.status === "claimed")
-            ? "All claimed"
-            : "All paid";
+        const state = held ? `${held} held safe to collect` : "All paid";
         return (
           <section key={period} aria-label={`Payday ${period} payslips`}>
             <div className="box flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
@@ -555,7 +575,7 @@ export function GroupFacts({ group }: { group: Group }) {
     ["Owed next payday", `${rusd(group.owedCents)} ${ASSET}`],
     ["Held for people", `${rusd(group.heldCents)} ${ASSET}`],
     ["Free to withdraw", `${rusd(Math.max(0, group.freeCents))} ${ASSET}`],
-    ["Free balance covers", group.runwayPaydays === 1 ? "1 future payday" : `${group.runwayPaydays} future paydays`],
+    ["Free balance covers", group.runwayPaydays === 1 ? "1 future payday" : `${group.runwayPaydays.toLocaleString()} future paydays`],
     ["Owed periods", group.owedPeriods === 1 ? "1 period owed" : `${group.owedPeriods} periods owed`],
     ["Auto-run", group.autoRun ? "On, pays itself" : "Off, manual only"],
     ["Schedule", periodLabel(group.periodSeconds)],

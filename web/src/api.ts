@@ -68,7 +68,7 @@ export interface Payslip {
 export interface LedgerEntry {
   id: string;
   at: string;
-  kind: "fund" | "pay" | "held" | "tip" | "withdraw" | "claim";
+  kind: "fund" | "pay" | "held" | "tip" | "withdraw" | "collected";
   amountCents: number;
   personName: string | null;
   paymentHash: string | null;
@@ -115,11 +115,11 @@ export interface WalletInfo {
   balanceCents: number;
   onChainCents: number;
   spentCents: number;
-  claimAmountCents: number;
-  canClaim: boolean;
-  nextClaimAt: string | null;
-  lastClaimTxHash: string | null;
-  lastClaimExplorerUrl: string | null;
+  topUpTargetCents: number;
+  topUpDue: boolean;
+  nextTopUpAt: string | null;
+  lastTopUpTxHash: string | null;
+  lastTopUpExplorerUrl: string | null;
 }
 
 export interface HeldSlip {
@@ -365,7 +365,7 @@ interface ServiceProof {
     funded: { baseUnits: string; rusd: string };
     withdrawn: { baseUnits: string; rusd: string };
     paidToPeople: { baseUnits: string; rusd: string };
-    claimed: { baseUnits: string; rusd: string };
+    collected: { baseUnits: string; rusd: string };
     held: { baseUnits: string; rusd: string };
     tipsPaid: { baseUnits: string; rusd: string };
     tipsHeld: { baseUnits: string; rusd: string };
@@ -501,9 +501,13 @@ function mapPayslip(slip: ServicePayslip, group?: ServiceGroup): Payslip {
   };
 }
 
-async function fetchPayslips(id: string): Promise<ServicePayslip[]> {
+async function fetchPayslips(
+  id: string,
+  limit?: number,
+): Promise<ServicePayslip[]> {
+  const query = limit ? `?limit=${limit}` : "";
   const body = await request<{ payslips: ServicePayslip[] }>(
-    `/groups/${encodeURIComponent(id)}/payslips`,
+    `/groups/${encodeURIComponent(id)}/payslips${query}`,
   );
   return body.payslips;
 }
@@ -530,10 +534,10 @@ const LEDGER_KIND: Record<ServiceLedgerEntry["kind"], LedgerEntry["kind"]> = {
   withdraw: "withdraw",
   payment_paid: "pay",
   payment_held: "held",
-  payment_claimed: "claim",
+  payment_claimed: "collected",
   tip_paid: "tip",
   tip_held: "tip",
-  tip_claimed: "claim",
+  tip_claimed: "collected",
 };
 
 function mapLedger(proof: ServiceProof): LedgerEntry[] {
@@ -569,7 +573,7 @@ const rusdFigure = (cents: number): string =>
   Service proof to web Proof. The service sends totals, runs, payslips and
   the full ledger, and the checks are worked out here from that data, in
   base units, so nothing is taken on trust. Paid is people paid plus held
-  shares later claimed. Runner tips are tips paid plus tips still held.
+  shares later collected. Runner tips are tips paid plus tips still held.
   Held is held shares for people. With owed as the unpaid started periods
   total and free by the group identity, funded net of withdrawals equals
   paid plus held plus tips plus free plus owed exactly.
@@ -580,7 +584,7 @@ function mapProof(proof: ServiceProof): Proof {
   const t = proof.totals;
   const funded = BigInt(t.funded.baseUnits);
   const withdrawn = BigInt(t.withdrawn.baseUnits);
-  const paid = BigInt(t.paidToPeople.baseUnits) + BigInt(t.claimed.baseUnits);
+  const paid = BigInt(t.paidToPeople.baseUnits) + BigInt(t.collected.baseUnits);
   const heldPeople = BigInt(t.held.baseUnits);
   const tips = BigInt(t.tipsPaid.baseUnits) + BigInt(t.tipsHeld.baseUnits);
   const owed =
@@ -602,7 +606,12 @@ function mapProof(proof: ServiceProof): Proof {
 
   const personSlips = proof.payslips.filter((s) => s.kind === "person");
   const runPeriods = proof.runs.map((r) => r.period).sort((a, b) => a - b);
-  const periodsInOrder = runPeriods.every((period, i) => period === i);
+  // Consecutive with no gaps. The demo keeps its last paydays in
+  // full and totals older ones, so the first kept payday is not
+  // always payday 1.
+  const periodsInOrder = runPeriods.every(
+    (period, i) => i === 0 || period === (runPeriods[i - 1] as number) + 1,
+  );
   const paidOnce = proof.runs.every((run) => {
     const slips = personSlips.filter((s) => s.period === run.period);
     const ids = slips.map((s) => s.personId);
@@ -683,7 +692,7 @@ function mapProof(proof: ServiceProof): Proof {
       detail:
         proof.payslips.length === 0
           ? "No payslips yet. When payday runs, each payslip must match a ledger record by amount, and by payment hash once paid."
-          : "Each payslip was matched against the ledger below by amount, and paid or claimed payslips also by payment hash.",
+          : "Each payslip was matched against the ledger below by amount, and paid payslips also by payment hash.",
     },
     {
       id: "every-cent",
@@ -746,24 +755,24 @@ interface ServiceWallet {
   balanceBaseUnits: string;
   onChainBaseUnits?: string;
   spentBaseUnits?: string;
-  claimAmountBaseUnits: string;
-  canClaim: boolean;
-  nextClaimAt: number | null;
-  claims: { txHash: string; explorerUrl: string }[];
+  topUpTargetBaseUnits: string;
+  topUpDue: boolean;
+  nextTopUpAt: number | null;
+  topUps: { txHash: string; explorerUrl: string }[];
 }
 
 function mapWallet(w: ServiceWallet): WalletInfo {
-  const last = w.claims[w.claims.length - 1];
+  const last = w.topUps[w.topUps.length - 1];
   return {
     address: w.address,
     balanceCents: baseUnitsToCents(w.balanceBaseUnits),
     onChainCents: baseUnitsToCents(w.onChainBaseUnits ?? w.balanceBaseUnits),
     spentCents: baseUnitsToCents(w.spentBaseUnits ?? "0"),
-    claimAmountCents: baseUnitsToCents(w.claimAmountBaseUnits),
-    canClaim: w.canClaim,
-    nextClaimAt: w.nextClaimAt ? iso(w.nextClaimAt) : null,
-    lastClaimTxHash: last?.txHash ?? null,
-    lastClaimExplorerUrl: last?.explorerUrl ?? null,
+    topUpTargetCents: baseUnitsToCents(w.topUpTargetBaseUnits),
+    topUpDue: w.topUpDue,
+    nextTopUpAt: w.nextTopUpAt ? iso(w.nextTopUpAt) : null,
+    lastTopUpTxHash: last?.txHash ?? null,
+    lastTopUpExplorerUrl: last?.explorerUrl ?? null,
   };
 }
 
@@ -777,27 +786,45 @@ export const api = {
         return { wallet: mapWallet(body.wallet) };
       },
       () => {
-        throw new ApiError("Wallet claiming needs the live Raba service.", "offline", 0);
+        throw new ApiError("Wallet balance needs the live Raba service.", "offline", 0);
       },
     ),
 
-  claimTestDollar: (
+  // Automatic top-up to 10001 test TUSD, once every 24 hours, no
+  // signature to receive. Safe to call on every open: inside the
+  // window the service sends nothing.
+  autoTopUp: (
     address: string,
-    sign: SignFn,
-  ): Promise<{ wallet: WalletInfo; txHash: string; explorerUrl: string }> =>
+  ): Promise<{
+    wallet: WalletInfo;
+    toppedUpCents: number;
+    txHash: string | null;
+    explorerUrl: string | null;
+  }> =>
     call(
       async () => {
-        const auth = await signedAuth(sign, "claim-test-dollar", address, [
-          "AmountBaseUnits: 1000100000000",
-        ]);
-        const body = await request<{ wallet: ServiceWallet; txHash: string; explorerUrl: string }>(
-          `/wallets/${encodeURIComponent(address)}/claim-test-dollar`,
-          { method: "POST", body: JSON.stringify({ auth }) },
-        );
-        return { wallet: mapWallet(body.wallet), txHash: body.txHash, explorerUrl: body.explorerUrl };
+        const body = await request<{
+          wallet: ServiceWallet;
+          toppedUpBaseUnits: string;
+          txHash: string | null;
+          explorerUrl: string | null;
+        }>(`/wallets/${encodeURIComponent(address)}/auto-topup`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+        return {
+          wallet: mapWallet(body.wallet),
+          toppedUpCents: baseUnitsToCents(body.toppedUpBaseUnits),
+          txHash: body.txHash,
+          explorerUrl: body.explorerUrl,
+        };
       },
       () => {
-        throw new ApiError("Wallet claiming needs the live Raba service.", "offline", 0);
+        throw new ApiError(
+          "Automatic test TUSD top-up needs the live Raba service.",
+          "offline",
+          0,
+        );
       },
     ),
 
@@ -807,10 +834,7 @@ export const api = {
         const body = await request<{ groups: ServiceGroup[] }>(
           `/wallets/${encodeURIComponent(address)}/groups`,
         );
-        const groups = await Promise.all(
-          body.groups.map(async (g) => mapGroup(g, await fetchPayslips(g.id))),
-        );
-        return { groups };
+        return { groups: body.groups.map((g) => mapGroup(g)) };
       },
       () => ({ groups: [] }),
     ),
@@ -835,7 +859,7 @@ export const api = {
       () => ({ held: [] }),
     ),
 
-  claimSlip: (
+  collectSlip: (
     groupId: string,
     payslipId: string,
     address: string,
@@ -843,18 +867,18 @@ export const api = {
   ): Promise<{ ok: true }> =>
     call(
       async () => {
-        const auth = await signedAuth(sign, "claim-held", address, [
+        const auth = await signedAuth(sign, "collect-held", address, [
           `Group: ${groupId}`,
           `Payslip: ${payslipId}`,
         ]);
-        await request(`/groups/${encodeURIComponent(groupId)}/claim`, {
+        await request(`/groups/${encodeURIComponent(groupId)}/collect-held`, {
           method: "POST",
-          body: JSON.stringify({ payslipId, claimant: address, auth }),
+          body: JSON.stringify({ payslipId, collector: address, auth }),
         });
         return { ok: true as const };
       },
       () => {
-        throw new ApiError("Claiming needs the live Raba service.", "offline", 0);
+        throw new ApiError("Collecting held pay needs the live Raba service.", "offline", 0);
       },
     ),
 
@@ -897,10 +921,9 @@ export const api = {
     call(
       async () => {
         const body = await request<{ groups: ServiceGroup[] }>("/groups");
-        const groups = await Promise.all(
-          body.groups.map(async (g) => mapGroup(g, await fetchPayslips(g.id))),
-        );
-        return { groups };
+        // Group list only. Payslips load with the one group being
+        // looked at, so the 5 second demo stays light to poll.
+        return { groups: body.groups.map((g) => mapGroup(g)) };
       },
       () => ({ groups: demo.listGroups() }),
     ),
@@ -908,10 +931,16 @@ export const api = {
   getGroup: (id: string): Promise<{ group: Group; payslips: Payslip[] }> =>
     call(
       async () => {
-        const [body, slips] = await Promise.all([
-          request<{ group: ServiceGroup }>(`/groups/${encodeURIComponent(id)}`),
-          fetchPayslips(id),
-        ]);
+        const body = await request<{ group: ServiceGroup }>(
+          `/groups/${encodeURIComponent(id)}`,
+        );
+        // Demo receipts show the last 5 paydays only: 5 people and
+        // tip lines per payday is 25 payslips. User groups load in
+        // full so held shares are never hidden.
+        const slips = await fetchPayslips(
+          id,
+          body.group.name === "Demo crew" ? 25 : undefined,
+        );
         return {
           group: mapGroup(body.group, slips),
           payslips: slips.map((s) => mapPayslip(s, body.group)),
@@ -925,7 +954,7 @@ export const api = {
       async () => {
         if (!input.employerAddress.trim()) {
           throw new ApiError(
-            "Connect your wallet first. The group needs an employer wallet address.",
+            "Get a test wallet or connect your wallet first. The group needs an employer wallet address.",
             "validation",
             400,
           );
@@ -1246,11 +1275,11 @@ export const api = {
     ),
 
   /*
-    The web app claims by person, the service claims one payslip at a time.
-    The oldest held payslip for that person is claimed first, so repeated
-    claims work through held shares in payday order.
+    The web app collects by person, the service collects one payslip
+    at a time. The oldest held payslip for that person is collected
+    first, so repeated collects work through held shares in order.
   */
-  claimHeld: (id: string, personId: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group; payslip: Payslip }> =>
+  collectHeld: (id: string, personId: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group; payslip: Payslip }> =>
     call(
       async () => {
         const slips = await fetchPayslips(id);
@@ -1261,24 +1290,24 @@ export const api = {
           .sort((a, b) => a.period - b.period || a.timestamp - b.timestamp)[0];
         if (!held) {
           throw new ApiError(
-            "There is no held pay to claim for this person.",
+            "There is no held pay to collect for this person.",
             "conflict",
             409,
           );
         }
         const body = await request<{ payslip: ServicePayslip; group: ServiceGroup }>(
-          `/groups/${encodeURIComponent(id)}/claim`,
+          `/groups/${encodeURIComponent(id)}/collect-held`,
           {
             method: "POST",
             body: JSON.stringify({
               auth: actorAddress.startsWith("ckt1")
-                ? await signedAuth(sign, "claim-held", actorAddress, [
+                ? await signedAuth(sign, "collect-held", actorAddress, [
                     `Group: ${id}`,
                     `Payslip: ${held.id}`,
                   ])
                 : undefined,
               payslipId: held.id,
-              claimant: actorAddress,
+              collector: actorAddress,
             }),
           },
         );
@@ -1287,7 +1316,7 @@ export const api = {
           payslip: mapPayslip(body.payslip, body.group),
         };
       },
-      () => demo.claimHeld(id, personId),
+      () => demo.collectHeld(id, personId),
     ),
 
   payslips: (id: string, address?: string): Promise<{ payslips: Payslip[] }> =>
@@ -1371,10 +1400,10 @@ function publicGroup(g: DemoGroup): Group {
 function seedDemo(): DemoGroup[] {
   const now = Date.now();
   const people: Person[] = [
-    { id: "p-amara", name: "Amara Nwosu", address: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqwgx3h", amountCents: 120, heldCents: 0, active: true },
-    { id: "p-tunde", name: "Tunde Bello", address: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq7k2m9", amountCents: 95, heldCents: 0, active: true },
-    { id: "p-grace", name: "Grace Eze", address: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq4rd8p", amountCents: 80, heldCents: 0, active: true },
-    { id: "p-ibrahim", name: "Ibrahim Musa", address: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq9t5ve", amountCents: 55, heldCents: 55, active: true },
+    { id: "p-amara", name: "Ada", address: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqwgx3h", amountCents: 120, heldCents: 0, active: true },
+    { id: "p-tunde", name: "Bola", address: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq7k2m9", amountCents: 95, heldCents: 0, active: true },
+    { id: "p-grace", name: "Chidi", address: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq4rd8p", amountCents: 80, heldCents: 0, active: true },
+    { id: "p-ibrahim", name: "Dara", address: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq9t5ve", amountCents: 55, heldCents: 55, active: true },
   ];
   const lastAt = new Date(now - 2 * 60_000).toISOString();
   const runner = "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqrunner1";
@@ -1394,7 +1423,7 @@ function seedDemo(): DemoGroup[] {
     runnerAddress: runner,
   }));
   const ledger: LedgerEntry[] = [
-    { id: "led-fund", at: new Date(now - 10 * 60_000).toISOString(), kind: "fund", amountCents: 7455, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer funded the group" },
+    { id: "led-fund", at: new Date(now - 10 * 60_000).toISOString(), kind: "fund", amountCents: 71000355, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer funded the group" },
     ...payslips.map((s, i) => ({
       id: `led-pay-${i}`,
       at: lastAt,
@@ -1411,15 +1440,15 @@ function seedDemo(): DemoGroup[] {
   ];
   const g: DemoGroup = {
     id: "demo",
-    name: "Kola Studio crew",
+    name: "Demo crew",
     employerAddress: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqemployer",
     pendingEmployerAddress: null,
     status: "open",
-    periodSeconds: 600,
-    nextPaydayAt: new Date(now + 75_000).toISOString(),
+    periodSeconds: 5,
+    nextPaydayAt: new Date(now + 5_000).toISOString(),
     lastPaydayAt: lastAt,
     runnerTipCents: 5,
-    balanceCents: 7455,
+    balanceCents: 71000355,
     owedCents: 0,
     heldCents: 0,
     freeCents: 0,
@@ -1434,7 +1463,7 @@ function seedDemo(): DemoGroup[] {
     people,
     payslips,
     ledger,
-    fundedCents: 7455,
+    fundedCents: 71000355,
     withdrawnCents: 0,
     paidCents: 295,
     tipPaidCents: 5,
@@ -1533,14 +1562,14 @@ const demo = {
     if (g.scheduleLocked) throw new ApiError(g.scheduleLockReason ?? "The people list is locked right now.");
     const p = g.people.find((x) => x.id === personId);
     if (!p) throw new ApiError("That person is not in this group.");
-    if (p.heldCents > 0) throw new ApiError(`${p.name} still has held pay to claim. They must claim it before removal.`);
+    if (p.heldCents > 0) throw new ApiError(`${p.name} still has held pay to collect. It must be collected before removal.`);
     p.active = false;
     return publicGroup(g);
   },
   closeGroup: (id: string, confirmation: string): Group => {
     const g = findDemo(id);
     if (confirmation.trim() !== g.name) throw new ApiError("Type the group name exactly to close it.");
-    if (g.heldCents > 0) throw new ApiError("People still have held pay to claim. The group cannot close until every held share is claimed.");
+    if (g.heldCents > 0) throw new ApiError("People still have held pay to collect. The group cannot close until every held share is collected.");
     g.status = "closed";
     return publicGroup(g);
   },
@@ -1639,10 +1668,10 @@ const demo = {
     refreshDerived(g);
     return { ok: true, reason: null, payslips: slips, tipCents: g.runnerTipCents, nextPaydayAt: g.nextPaydayAt };
   },
-  claimHeld: (id: string, personId: string): { group: Group; payslip: Payslip } => {
+  collectHeld: (id: string, personId: string): { group: Group; payslip: Payslip } => {
     const g = findDemo(id);
     const p = g.people.find((x) => x.id === personId);
-    if (!p || p.heldCents <= 0) throw new ApiError("There is no held pay to claim for this person.");
+    if (!p || p.heldCents <= 0) throw new ApiError("There is no held pay to collect for this person.");
     const amount = p.heldCents;
     p.heldCents = 0;
     g.balanceCents -= amount;
@@ -1654,7 +1683,7 @@ const demo = {
       at: new Date().toISOString(), paymentHash: hash(), explorerUrl: null, runnerAddress: null,
     };
     g.payslips.push(slip);
-    g.ledger.push({ id: uid("led"), at: slip.at, kind: "claim", amountCents: amount, personName: p.name, paymentHash: slip.paymentHash, explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Held pay claimed" });
+    g.ledger.push({ id: uid("led"), at: slip.at, kind: "collected", amountCents: amount, personName: p.name, paymentHash: slip.paymentHash, explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Held pay collected" });
     return { group: publicGroup(g), payslip: slip };
   },
   payslips: (id: string, address?: string): Payslip[] => {
@@ -1698,7 +1727,7 @@ const demo = {
         id: "payslip-match",
         label: "Every payslip matches a payment record",
         passed: slipsMatchLedger,
-        detail: "Each paid or claimed payslip was matched by payment hash and amount against the ledger below.",
+        detail: "Each paid payslip was matched by payment hash and amount against the ledger below.",
       },
       {
         id: "every-cent",

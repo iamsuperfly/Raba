@@ -133,7 +133,7 @@ export function dataDirFromEnv(env: NodeJS.ProcessEnv = process.env): string {
 // latest snapshot waiting, so a burst of saves becomes one write.
 // The HTTP layer flushes before answering a change, and the process
 // flushes on SIGTERM, so a redeploy does not erase groups, payslips,
-// claim records or the spent ledger. The service role key arrives
+// top-up records or the spent ledger. The service role key arrives
 // through the environment only and never enters the repo or logs.
 export class SupabaseStore implements Store {
   private snapshot: State;
@@ -195,7 +195,9 @@ export class SupabaseStore implements Store {
   }
 
   save(state: State): void {
-    this.snapshot = parse<State>(stringify(state));
+    // Keep only the latest snapshot text waiting. The demo saves
+    // several times per 5 second payday, so do not re-parse the
+    // whole state on every save.
     this.pending = stringify(state);
     if (!this.writing) {
       this.writing = true;

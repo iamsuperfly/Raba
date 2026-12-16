@@ -40,7 +40,7 @@ export const TEST_DOLLAR = {
   cellDepTxHash:
     "0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f",
   // Minted in one cell when the payer holds less than one channel.
-  mintBaseUnits: 10_000_000_000_000n, // 100000 TUSD
+  mintBaseUnits: 200_000_000_000_000n, // 2000000 TUSD, test money supply is unlimited
   note: "This live demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed on CKB testnet following organiser guidance because the RUSD faucet is down. It is not RUSD and not USDC. Raba is RUSD ready when the faucet returns.",
 };
 
@@ -74,13 +74,17 @@ export const CKB_RPC_URL = "https://testnet.ckbapp.dev/";
 export const CKB_FAUCET_URL = "https://faucet-api.nervos.org/claim_events";
 
 // One payday for the seeded demo group: 1.20 + 0.95 + 0.80 + 0.55 in
-// people, plus a 0.05 runner tip, is 3.55. The period is 10 minutes
-// and the group is funded with 21 paydays, 74.55, so the home card
-// still reads 20 paydays covered while one payday is due. The channel
-// is funded with 80, more than the group can ever promise, and the
-// bootstrap tops the group back up before runway runs low, opening a
-// fresh channel first when the old one cannot cover the top-up. A
-// judge arriving late always finds a live group, never an empty one.
+// people, plus a 0.05 runner tip, is 3.55. The demo period is
+// 5 seconds, so the demo burns 3.55 every 5 seconds, about 61,344
+// token units a day. Test money supply is unlimited, so the group
+// and the channel are sized in days, not minutes: the group is
+// seeded with 200,001 paydays (710,003.55, about 11.5 days) and the
+// channel is funded with 1,000,000, more than the group can ever
+// promise at once. The bootstrap tops the group back up before
+// runway runs low, opening a fresh channel first when the old one
+// cannot cover the top-up. A judge arriving late always finds a
+// live group, never an empty one, and payday is never held waiting
+// for a refill.
 export const DEMO = {
   name: "Demo crew",
   people: [
@@ -90,16 +94,17 @@ export const DEMO = {
     { name: "Dara", amountRUSD: "0.55" },
   ],
   runnerTipRUSD: "0.05",
-  periodSeconds: 600,
+  periodSeconds: 5,
   perPaydayBaseUnits: 355_000_000n, // 3.55 token units, people plus tip
-  fundPaydays: 21,
-  fundRUSD: "74.55",
-  fundBaseUnits: 7_455_000_000n, // 74.55 token units
-  channelFundingBaseUnits: 8_000_000_000n, // 80 token units
+  fundPaydays: 200001,
+  fundRUSD: "710003.55",
+  fundBaseUnits: 71_000_355_000_000n, // 710003.55 token units
+  channelFundingBaseUnits: 100_000_000_000_000n, // 1000000 token units
   // Runway the bootstrap keeps on the demo group, in paydays beyond
-  // money already owed. It tops up when runway drops below the floor.
-  targetRunwayPaydays: 20,
-  topUpBelowRunwayPaydays: 5,
+  // money already owed. It tops up when runway drops below the
+  // floor, which is still about 5.8 days of paydays in hand.
+  targetRunwayPaydays: 200000,
+  topUpBelowRunwayPaydays: 100000,
   // More unpaid started periods than this with no runway left means
   // the group sat empty while periods piled up. Close it and seed a
   // fresh group instead of funding a backlog nobody will run.
@@ -221,8 +226,8 @@ export function ckbTestnetAddress(lockScript) {
 //   has direct internet, so no local forwarder is needed here.
 // - The demo asset (TUSD by default, cWBTC as fallback) is added to
 //   the UDT whitelist beside RUSD, with its cell dep.
-//   auto_accept_amount covers the 80 unit demo channel so the
-//   receiver node accepts it on its own.
+//   auto_accept_amount covers the 1,000,000 unit demo channel so
+//   the receiver node accepts it on its own.
 export function renderNodeConfig({ name, rpcPort, p2pPort, ckbRpcUrl, asset }) {
   const demoAssetEntry = asset ?? {
     name: CWBTC.symbol,
@@ -301,7 +306,7 @@ ckb:
               tx_hash: "${demoAssetEntry.cellDepTxHash}"
               index: "0x0"
             dep_type: code
-      auto_accept_amount: 8000000000
+      auto_accept_amount: 100000000000000
 
 services:
   - fiber
@@ -420,6 +425,7 @@ export function planDemoRunway(groups, employerAddress, receiverPubkey) {
   // the same way, held shares never retry on their own.
   const staleNode =
     latest.employer !== employerAddress ||
+    latest.periodSeconds !== DEMO.periodSeconds ||
     (receiverPubkey &&
       Array.isArray(latest.people) &&
       latest.people.some((person) => person.payeeNodePubkey !== receiverPubkey));
@@ -492,7 +498,7 @@ export function demoGroupPayload({ employerAddress, receiverPubkey, now }) {
     name: DEMO.name,
     employer: employerAddress,
     periodSeconds: DEMO.periodSeconds,
-    firstPaydayAt: now + 60_000,
+    firstPaydayAt: now + DEMO.periodSeconds * 1000,
     runnerTipRUSD: DEMO.runnerTipRUSD,
     people: DEMO.people.map((person) => ({
       name: person.name,

@@ -13,7 +13,7 @@ demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed
 following organiser guidance because the RUSD faucet is down. It is not
 RUSD and not USDC. Raba is RUSD ready when the faucet returns: the asset
 is config, with the same 8 decimals. Auto-run is on by default: the service
-checks due groups every minute and runs payday itself, tip to the Raba
+checks due groups every second and runs payday itself, tip to the Raba
 service runner. Anyone who runs it manually earns the tip instead, so
 payday never waits for the employer to be online. The employer can pause
 auto-run with a wallet signature.
@@ -25,18 +25,20 @@ auto-run with a wallet signature.
    amounts, countdown to the next payday, auto-run on, and how many future
    paydays the free balance covers beyond money owed or held. No wallet is
    needed to look.
-2. When the countdown lands, auto-run pays everyone within a minute and
-   payslips stamp PAID, or HELD if that share could not be delivered. If a
-   period is due, anyone can also press Run payday manually and earn the tip.
+2. The demo countdown is 5 seconds. Watch it land: auto-run pays everyone
+   and payslips stamp PAID, or HELD if that share could not be delivered.
+   Demo receipts show the last 5 paydays only. If a period is due, anyone
+   can also press Run payday manually and earn the tip.
 3. The button then reads Not due yet. The same period can never be paid
    twice, and a second run is refused in plain words.
 4. Open the proof page. It re-checks the group: everyone paid once and in
    order, every payslip matches a payment record, every cent is accounted
    for, and a second run right now would be refused. The ledger lists every
    movement, and runners are marked ours or outside.
-5. Create your own group. The demo group runs every 10 minutes and its
-   free balance covers future paydays. For your own group you can pick a
-   short 2 minute period, fund it, and watch it pay itself.
+5. Get a test wallet in one click, or connect an existing wallet. Either
+   is topped up automatically to 10001 test TUSD once a day, no button and
+   no signature needed to receive. Create your own group with a short
+   2 minute period, fund it, and watch it pay itself.
 
 ## What is working, proven on Fiber testnet
 
@@ -81,16 +83,21 @@ The Raba node address on CKB testnet is
   Fiber. Keysend needs a node pubkey and invoice payment needs an invoice
   from the receiver. In an own wallet group, wallet payees are paid test
   TUSD on CKB testnet on chain instead, and a share that cannot be
-  delivered is held for that person to claim on chain with a signature.
+  delivered is held for that person to collect on chain with a signature.
 - Channel close and fund recovery, long-running stability, and concurrent
   payments at scale.
-- Own group employer and claim actions are wallet signed and checked by
-  the service. Claiming test TUSD sends 10001 TUSD on chain to the wallet
-  once every 24 hours. The wallet balance shown is read live from chain,
-  minus TUSD already committed to own groups, so the same coins cannot be
-  counted twice and a redeploy cannot erase a claim. In this test build
-  the committed coins stay in the wallet. A production build must settle
-  funding from the wallet itself.
+- Actions that move money are wallet signed and checked by the service.
+  A test wallet is generated in the browser and stored in that browser
+  only, with no key shown, downloaded, exported or recovered anywhere in
+  the app. It signs its own actions in the browser. Test wallets and
+  connected wallets are topped up automatically to 10001 test TUSD once
+  every 24 hours, on chain, sending only the difference needed to reach
+  10001 available. No signature is needed to receive test money. The
+  wallet balance shown is read live from chain, minus TUSD already
+  committed to own groups, so the same coins cannot be counted twice and
+  a redeploy cannot erase a top-up. In this test build the committed
+  coins stay in the wallet. A production build must settle funding from
+  the wallet itself.
 - Not audited. Amounts, addresses, payslips and the ledger are public to
   anyone who can reach the service.
 
@@ -101,16 +108,18 @@ The Raba node address on CKB testnet is
   the employer cannot withdraw, free balance withdrawal only, people changes
   only between paydays, close with started paydays still running, and
   two-step employer handover, and the automatic runner that checks due
-  groups every minute. It pays through a local Fiber node (fnn) JSON-RPC
-  endpoint. 56 tests cover the rules, including auto-run and concurrent runs.
+  groups every second. It pays through a local Fiber node (fnn) JSON-RPC
+  endpoint. 64 tests cover the rules, including auto-run, auto top-up,
+  demo history pruning and concurrent runs.
 - `web/` is the app: home with the live group, create group, group page with
   employer panel with auto-run toggle and payslips, My Groups with
   countdowns, auto-run state, owed periods and free balance covers,
-  proof page, docs. Wallet connect is JoyID
-  Passkey first, MetaMask second and SubWallet when CCC offers it, on CKB
-  testnet. The demo payday needs no wallet and stands alone. Every page is
-  readable with no wallet connected. If the service is unreachable the app
-  shows clearly labelled demo data, never presented as live.
+  proof page, docs. Get test wallet is the primary one-click route.
+  Connect existing wallet is the secondary route: JoyID Passkey first,
+  MetaMask second and SubWallet when CCC offers it, on CKB testnet. The
+  demo payday needs no wallet and stands alone. Every page is readable
+  with no wallet. If the service is unreachable the app shows clearly
+  labelled demo data, never presented as live.
 
 Fiber is used for the payments themselves: channels are opened on CKB
 testnet, payday payments move off chain through those channels instantly and
@@ -138,7 +147,8 @@ the payer is low, and whitelists it on both nodes. Set
 `RABA_DEMO_ASSET=cWBTC` to fall back to the cWBTC faucet token instead.
 For a local demo with no node, set `RABA_RAIL=fake` on purpose, payments
 then succeed on a test rail that sends nothing real, and the log says so
-plainly.
+plainly. Set `RABA_TREASURY=fake` as well for local auto top-up balances
+with no testnet key.
 
 Web:
 
@@ -188,28 +198,35 @@ already answers:
    and TUSD added to the UDT whitelist beside RUSD. The TUSD type
    script args derive from the payer lock script hash, so the token
    is the same on every cold boot with the same payer key.
-3. Checks balances and claims CKB from the testnet faucet only if
+3. Checks balances and requests CKB from the testnet faucet only if
    low, 10,000 CKB per node. If the payer holds less than one
-   channel of TUSD, it mints 1000 TUSD to itself, following the
-   Nervos create-token xUDT setup.
-4. Connects the two nodes and opens an 80 TUSD channel from payer to
-   receiver when the demo group needs more cover than the channel
-   holds, then waits for ChannelReady.
+   channel of TUSD, it mints Test Dollar to itself, following the
+   Nervos create-token xUDT setup. Test money supply is unlimited.
+4. Connects the two nodes and opens a 1,000,000 TUSD channel from
+   payer to receiver when the demo group needs more cover than the
+   channel holds, then waits for ChannelReady.
 5. Keeps the demo crew group funded through the service API: four
    people at 1.20, 0.95, 0.80 and 0.55, a 0.05 runner tip, a
-   10 minute period, funded for 21 paydays (74.55), which the
-   80 TUSD channel can always pay. Every person pays to the demo
-   crew node, so keysend settles for real. The bootstrap rechecks
-   every few minutes: it tops the group back up to 20 paydays of
-   runway before it runs low, opening a fresh channel first when the
-   old one cannot cover the top-up, and it closes and reseeds an
-   empty group that sat while periods piled up. A late visitor
-   always finds a live group with payday due soon.
+   5 second period, funded for 200,001 paydays (710,003.55, about
+   11.5 days), which the 1,000,000 TUSD channel can always pay. At
+   3.55 every 5 seconds the demo burns about 61,344 TUSD a day, so
+   the group and channel are sized in days. Every person pays to
+   the demo crew node, so keysend settles for real, in parallel so
+   a payday lands inside its 5 seconds. The bootstrap rechecks
+   every minute as a safety net: it tops the group back up to
+   200,000 paydays of runway long before it runs low, opening a
+   fresh channel first when the old one cannot cover the top-up,
+   and it closes and reseeds a stale group. Demo history is kept
+   bounded: the last 50 payslips and 10 runs in full, older demo
+   paydays totalled into single ledger lines so proof totals still
+   add up, and the UI shows the last 5 demo paydays only. User
+   groups are never pruned. A late visitor always finds a live
+   group with payday due in seconds.
 
 Free hosting spins down when idle and its filesystem is ephemeral,
 so a cold wake takes a few minutes to fund and open the channel, and
 `/health` says bootstrapping until it is ready. Service state itself is
-persistent: groups, payslips, claim records and the spent ledger live
+persistent: groups, payslips, top-up records and the spent ledger live
 in a service-only Supabase table (`raba_state`) when
 `RABA_SUPABASE_URL` and `RABA_SUPABASE_SERVICE_ROLE_KEY` are set on the
 host, so redeploys do not erase them. The demo group is seeded only
@@ -237,14 +254,15 @@ the Render service, with no serverless functions.
 
 ## Rules in plain words
 
-- 1 to 100 people per group, period from 60 seconds to 366 days, runner tip
-  0 to 10 in the group asset: TUSD in the live demo, RUSD when it returns.
-- Payday runs automatically by default, checked every minute, tip to the
+- 1 to 100 people per group, your own period from 60 seconds to 366 days,
+  runner tip 0 to 10 in the group asset: TUSD in the live demo, RUSD when
+  it returns. The 5 second period is the live demo only.
+- Payday runs automatically by default, checked every second, tip to the
   Raba service runner. Anyone can also run a due payday manually and earn
   the tip. Employer can pause auto-run with a signature. Each person is
   paid exactly once per period, in order. Missed periods are paid oldest
   first.
-- A failed share is held for that person only to claim. Everyone else is
+- A failed share is held for that person only to collect. Everyone else is
   still paid.
 - Owed money for a started period cannot be withdrawn. Only free balance
   can.

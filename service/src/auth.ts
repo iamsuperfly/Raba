@@ -1,4 +1,4 @@
-// Wallet signature checks for employer and claim actions.
+// Wallet signature checks for employer and collect actions.
 // The web app signs one plain message per action. The service rebuilds
 // the exact message from the request fields, checks it is fresh, checks
 // the signature with CCC, and checks the signing identity belongs to
@@ -147,7 +147,7 @@ export async function requireSignedAction(options: {
 }): Promise<void> {
   if (!options.auth) {
     throw new DomainError(
-      "Sign this action with your wallet first. Employer and claim actions need a wallet signature.",
+      "Sign this action with your wallet first. Employer actions need a wallet signature.",
       401,
     );
   }

@@ -26,8 +26,10 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Each group has a period, from 60 seconds to 366 days, and a next payday time. Auto-run
-          is on by default: the service checks due groups every minute and runs payday itself,
+          Each group has a period and a next payday time. Your own group can
+          run from every 60 seconds to every 366 days. The live demo group
+          pays every 5 seconds so you can watch payday land. Auto-run
+          is on by default: the service checks due groups every second and runs payday itself,
           oldest owed period first. The tip on an automatic run goes to the Raba service runner,
           labelled plainly on the payslip. Anyone can also run a due payday manually, the
           employer, a person in the group, or a stranger, and that manual runner earns the tip,
@@ -41,7 +43,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         </p>
         <p>
           If a person's share cannot be delivered, it is held safe inside the group instead of
-          being lost or blocking everyone else. That person claims it later with one press.
+          being lost or blocking everyone else. That person collects it later with one press.
         </p>
       </>
     ),
@@ -52,10 +54,15 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Connect JoyID Passkey, MetaMask or SubWallet on CKB testnet and claim 10001 test
-          {ASSET}, once every 24 hours. The claim is sent on chain to your wallet, and Raba reads
-          your balance live from chain. Funding a group records the amount as committed so the
-          same coins cannot be counted twice. Test money only.
+          Get a test wallet in one click: it is made in your browser and
+          stored in your browser only, with no key shown or exported
+          anywhere. Or connect an existing wallet, JoyID Passkey, MetaMask
+          or SubWallet on CKB testnet. Either way your wallet is topped up
+          automatically to 10001 test {ASSET} once every 24 hours, sent on
+          chain, with no button and no signature needed to receive. Raba
+          reads your balance live from chain. Funding a group records the
+          amount as committed so the same coins cannot be counted twice.
+          Test money only.
         </p>
         <p>
           Go to Create group. Name the group, add each person with a name, a wallet address or node
@@ -66,7 +73,9 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         </p>
         <p>
           The demo payday on the home page needs no wallet and is separate from wallet money.
-          Every page is readable with no wallet connected. Employer and claim actions are signed.
+          Every page is readable with no wallet. Actions that move money,
+          like creating, funding, withdrawing and collecting held pay, are
+          signed by your wallet. A test wallet signs in the browser.
           If a group balance is short, shares are held and owed, the owner tops up and pays held
           shares oldest first. No wallet is auto debited.
         </p>
@@ -79,8 +88,9 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Watch the countdown on the home page or the group page. When it lands, auto-run pays
-          everyone in order within a minute and payslips appear stamped PAID, no press needed.
+          Watch the countdown on the home page or the group page. The demo
+          countdown is 5 seconds. When it lands, auto-run pays everyone and
+          payslips appear stamped PAID, no press needed.
           Run payday stays as a manual backup: if a period is due, anyone can press it and earn
           the tip. The button is disabled when nothing is due, and a second run for the same
           period is refused. That refusal is what stops double payment.
@@ -100,8 +110,11 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
       <p>
         Every payment and every held share makes a payslip: person, amount, payday number, time,
         and the payment hash where there is one. Payslips are public. On the group page you can
-        see every payslip, or connect your wallet and see only yours. A held payslip means the
-        money is safe in the group waiting to be claimed, not lost.
+        see every payslip, or connect your wallet and see only yours. Demo
+        receipts show the last 5 paydays only, and older demo paydays are
+        totalled on the proof page so every cent still adds up. A held
+        payslip means the money is safe in the group waiting to be
+        collected, not lost.
       </p>
     ),
   },
@@ -140,7 +153,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         employer takes two steps: the current employer names the new wallet, then the new
         employer accepts. Closing a group needs the group name typed exactly. It stops future
         paydays, and paydays that already started, plus held shares, can still be paid and
-        claimed.
+        collected.
       </p>
     ),
   },
@@ -152,7 +165,8 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         <li>Not audited. This is hackathon software on a testnet. Do not treat it as safe for real money.</li>
         <li>Amounts are public. Anyone can see who is in a group and what each person is paid.</li>
         <li>Testnet {ASSET} has no real value. Payments prove the flow, not a salary.</li>
-        <li>A group holds at most 100 people, and the shortest period is 60 seconds.</li>
+        <li>A group holds at most 100 people. Your own group period starts at 60 seconds. The 5 second period is the live demo only.</li>
+        <li>A test wallet lives in one browser only. Clear that browser storage and the test wallet is gone. It holds test money only.</li>
         <li>If the group balance runs out, shares are held and owed until the employer tops up. No wallet is auto debited.</li>
       </ul>
     ),
@@ -174,11 +188,11 @@ export default function Docs() {
           </h2>
           <ol className="stagger mt-5 grid gap-4 md:grid-cols-5">
             {[
-              "Open the home page. The live demo group is already there, counting down its 10 minute period, auto-run on, free balance covering future paydays.",
-              "When the countdown lands, auto-run pays everyone within a minute, payslips stamped PAID. Or press Run payday manually while due and earn the tip.",
+              "Open the home page. The live demo group is already there, counting down its 5 second period, auto-run on, free balance covering future paydays.",
+              "Watch the countdown land. Auto-run pays everyone every 5 seconds, payslips stamped PAID, last 5 paydays shown. Or press Run payday manually while due and earn the tip.",
               "The Run button then reads Not due yet, and a second run for the same period is refused. Nobody gets paid twice.",
               "Open the proof page. Every check re-runs, every cent accounted for.",
-              "Create your own group with a 2 minute period, fund it, and watch it pay itself. Pause auto-run in the employer panel if you want manual only.",
+              "Get a test wallet in one click, topped up automatically to 10001 test money. Create your own group with a 2 minute period, fund it, and watch it pay itself.",
             ].map((step, i) => (
               <li key={step} className="card-lift rounded-none border border-cream/25 p-4">
                 <span className="font-display text-3xl font-black uppercase text-cream/60">{i + 1}</span>

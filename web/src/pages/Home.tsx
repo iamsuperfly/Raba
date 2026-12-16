@@ -23,6 +23,9 @@ export default function Home() {
     const ranked = [...groups].sort((a, b) => {
       const openRank = Number(b.status === "open") - Number(a.status === "open");
       if (openRank !== 0) return openRank;
+      const demoRank =
+        Number(b.name === "Demo crew") - Number(a.name === "Demo crew");
+      if (demoRank !== 0) return demoRank;
       if (b.runwayPaydays !== a.runwayPaydays) return b.runwayPaydays - a.runwayPaydays;
       return b.createdAt.localeCompare(a.createdAt);
     });
@@ -37,7 +40,7 @@ export default function Home() {
     load().catch(() => setMessage({ kind: "plain", text: "The group could not be loaded. Reload the page to try again." }));
     // Poll so an automatic payday appears on its own when the
     // countdown lands, payslips included, with no reload.
-    const timer = setInterval(() => void load().catch(() => undefined), 10_000);
+    const timer = setInterval(() => void load().catch(() => undefined), 2_000);
     return () => clearInterval(timer);
   }, [load]);
 
@@ -55,7 +58,7 @@ export default function Home() {
         const held = result.payslips.filter((s) => s.status === "held").length;
         setMessage({
           kind: "good",
-          text: `Payday ran. ${paid} ${paid === 1 ? "person was" : "people were"} paid${held ? `, ${held} share${held === 1 ? " is" : "s are"} held safe to claim` : ""}. Runner tip: ${rusd(result.tipCents)} ${ASSET}. Run it again and it will be refused, because nobody gets paid twice.`,
+          text: `Payday ran. ${paid} ${paid === 1 ? "person was" : "people were"} paid${held ? `, ${held} share${held === 1 ? " is" : "s are"} held safe to collect` : ""}. Runner tip: ${rusd(result.tipCents)} ${ASSET}. Run it again and it will be refused, because nobody gets paid twice.`,
         });
       }
       await load();
@@ -89,18 +92,47 @@ export default function Home() {
               also run it manually and earn the runner tip.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
+              {wallet.address ? (
+                <button
+                  onClick={() => go("/my-groups")}
+                  className="press rounded-none bg-pine px-6 py-3 text-[15px] font-bold text-cream shadow-[4px_4px_0_#02120b] hover:bg-pine-deep"
+                >
+                  My Groups
+                </button>
+              ) : (
+                <button
+                  onClick={() => void wallet.getTestWallet()}
+                  className="press rounded-none bg-pine px-6 py-3 text-[15px] font-bold text-cream shadow-[4px_4px_0_#02120b] hover:bg-pine-deep"
+                >
+                  {wallet.hasTestWallet ? "Open test wallet" : "Get test wallet"}
+                </button>
+              )}
               <button
                 onClick={() => go("/create")}
-                className="press rounded-none bg-pine px-6 py-3 text-[15px] font-bold text-cream shadow-[4px_4px_0_#02120b] hover:bg-pine-deep"
+                className="press rounded-none border-2 border-pine-ink bg-white px-6 py-3 text-[15px] font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
               >
                 Create your group
               </button>
               <GhostButton onClick={() => go("/docs")}>How it works</GhostButton>
             </div>
+            {!wallet.address && (
+              <p className="mt-3 max-w-md text-sm leading-relaxed text-pine-ink/65">
+                Test wallet: one click, made in this browser and stored in this
+                browser only, test money topped up automatically to 10001 test{" "}
+                {ASSET} once a day. Or{" "}
+                <button
+                  onClick={wallet.connect}
+                  className="font-bold text-pine underline decoration-pine/40 underline-offset-4"
+                >
+                  connect an existing wallet
+                </button>{" "}
+                (JoyID, MetaMask or SubWallet).
+              </p>
+            )}
             <dl className="mt-10 grid grid-cols-3 gap-px border-2 border-pine-ink bg-pine-ink">
               {[
                 ["1 to 100", "people per group"],
-                ["60 sec", "shortest period"],
+                ["5 sec", "demo payday"],
                 ["Once", "never paid twice"],
               ].map(([v, k]) => (
                 <div key={k} className="bg-cream px-3 py-3">
@@ -138,7 +170,7 @@ export default function Home() {
                   <div className="text-left sm:text-right">
                     <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Free balance covers</p>
                     <p className="font-display text-4xl font-black uppercase leading-none">
-                      {group.runwayPaydays} <span className="text-xl font-bold">paydays</span>
+                      {group.runwayPaydays.toLocaleString()} <span className="text-xl font-bold">paydays</span>
                     </p>
                     <p className="mt-1 font-mono text-sm text-cream/75">
                       {rusd(group.balanceCents)} {ASSET} in the group
@@ -207,6 +239,7 @@ export default function Home() {
           <div className="box flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <h2 className="text-[15px] font-extrabold uppercase tracking-[0.04em] text-pine-ink">
               Last payday #{lastPeriod}, payslip by payslip
+              {group?.name === "Demo crew" ? " · demo pays every 5 seconds, last 5 paydays on the group page" : ""}
             </h2>
             <button
               onClick={() => group && go(`/proof/${group.id}`)}

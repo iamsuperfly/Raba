@@ -83,3 +83,34 @@ export default function CccBridge({ onState }: { onState: (s: BridgeState) => vo
     </Provider>
   );
 }
+
+/*
+  Test wallet signer. The key is generated and stored in this browser
+  only by wallet.tsx, never shown, never sent anywhere. Signing uses
+  the same CCC secp256k1 message signing the service verifies for
+  connected wallets, so a test wallet signs its own money-moving
+  actions in the browser without any key ever being displayed.
+*/
+export async function testWalletSigner(keyHex: string): Promise<{
+  address: string;
+  signMessage: (message: string) => Promise<{
+    signature: string;
+    identity: string;
+    signType: string;
+  }>;
+}> {
+  const client = new ccc.ClientPublicTestnet();
+  const signer = new ccc.SignerCkbPrivateKey(client, "0x" + keyHex);
+  const address = await signer.getRecommendedAddress();
+  return {
+    address,
+    signMessage: async (message: string) => {
+      const signed = await signer.signMessage(message);
+      return {
+        signature: signed.signature,
+        identity: signed.identity,
+        signType: signed.signType,
+      };
+    },
+  };
+}

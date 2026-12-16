@@ -1,8 +1,9 @@
 // On-chain test dollar treasury. The service holds a CKB testnet
 // treasury key from the environment only, mints more TUSD when its
 // balance runs low (test money, unlimited supply, stated plainly), and
-// sends TUSD to wallet addresses for claims, tips, held shares and
-// withdrawals. The key never enters the repo, logs or responses.
+// sends TUSD to wallet addresses for auto top-ups, tips, held
+// shares and withdrawals. The key never enters the repo, logs or
+// responses.
 import { ccc } from "@ckb-ccc/core";
 import { assetTypeScriptFromEnv } from "./asset.ts";
 import { DomainError } from "./types.ts";
@@ -13,8 +14,10 @@ export interface Treasury {
   balanceOf(address: string): Promise<bigint>;
 }
 
-const MINT_BASE_UNITS = 100_000n * 100_000_000n; // 100000 TUSD
-const LOW_BASE_UNITS = 20_002n * 100_000_000n;
+// Test money supply is unlimited and stated plainly. Mint in large
+// cells so auto top-ups and the demo channel never wait on supply.
+const MINT_BASE_UNITS = 1_000_000n * 100_000_000n; // 1000000 TUSD
+const LOW_BASE_UNITS = 100_010n * 100_000_000n;
 
 export class CkbTreasury implements Treasury {
   private client: ccc.ClientPublicTestnet;

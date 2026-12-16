@@ -19,7 +19,7 @@
 // - Keys come from environment variables only, are written mode 600
 //   at run time inside the container, and are never logged. The
 //   service receives the payer key as its testnet treasury key only,
-//   so it can mint and send test TUSD for wallet claims.
+//   so it can mint and send test TUSD for wallet auto top-ups.
 // - fnn RPC and P2P listen on 127.0.0.1 only. Only the service port
 //   is public.
 //
@@ -555,11 +555,13 @@ async function setupLoop(payerKey) {
   for (;;) {
     try {
       await setupOnce(payerKey);
-      // Stay self-healing: recheck every few minutes. Runway is
-      // topped up before it runs low, a drained channel gets a fresh
-      // one beside it, and an empty group with piled up periods is
-      // closed and reseeded, so judges never find a dead demo.
-      await sleep(5 * 60_000);
+      // Stay self-healing: recheck every minute. The demo group and
+      // channel are sized in days of 5 second paydays, so this loop
+      // is a safety net, not the refill path: runway is topped up
+      // long before it runs low, a drained channel gets a fresh one
+      // beside it, and a stale group is closed and reseeded, so
+      // judges never find a dead demo.
+      await sleep(60_000);
     } catch (error) {
       setStatus(
         "bootstrapping",

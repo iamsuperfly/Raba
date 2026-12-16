@@ -25,7 +25,7 @@ import { FiberRail } from "./fiberRail.ts";
 import { createHttpServer } from "./http.ts";
 import { FakeRail, type PaymentRail } from "./rail.ts";
 import { SqliteStore, dataDirFromEnv, supabaseStoreFromEnv } from "./store.ts";
-import { CkbTreasury } from "./treasury.ts";
+import { CkbTreasury, FakeTreasury } from "./treasury.ts";
 
 const port = Number(process.env.PORT ?? 8787);
 const dataDir = dataDirFromEnv();
@@ -66,17 +66,24 @@ function bootstrapStatus(): BootstrapStatus {
 }
 
 const staticDir = process.env.RABA_STATIC_DIR?.trim() || undefined;
-const treasury = CkbTreasury.fromEnv();
+// Fake treasury only when asked for by name, for a local run with
+// no testnet key. It says so in the log and never sends real money.
+const treasury =
+  process.env.RABA_TREASURY === "fake"
+    ? new FakeTreasury()
+    : CkbTreasury.fromEnv();
 console.log(
-  treasury
-    ? "Raba test TUSD claims and wallet payouts are live on CKB testnet."
-    : "Raba test TUSD claiming is not configured on this service.",
+  process.env.RABA_TREASURY === "fake"
+    ? "Raba is using the fake treasury for a local run. Auto top-up balances are local only."
+    : treasury
+      ? "Raba test TUSD auto top-up and wallet payouts are live on CKB testnet."
+      : "Raba test TUSD auto top-up is not configured on this service.",
 );
 const supabaseStore = await supabaseStoreFromEnv();
 const store = supabaseStore ?? new SqliteStore(dataDir);
 console.log(
   supabaseStore
-    ? "Raba state is persistent in Supabase. Groups, payslips, claim records and the spent ledger survive redeploys."
+    ? "Raba state is persistent in Supabase. Groups, payslips, top-up records and the spent ledger survive redeploys."
     : "Raba state is local SQLite. Set RABA_SUPABASE_URL and RABA_SUPABASE_SERVICE_ROLE_KEY for persistent hosted state.",
 );
 const service = new RabaService({ rail, store, treasury });
@@ -98,11 +105,13 @@ server.listen(port, () => {
   if (staticDir) console.log(`Serving the web app from ${staticDir}.`);
 });
 
-// Automatic payday runner: check due groups every minute and run them.
-// Manual Run payday stays available for anyone and earns that runner
-// the tip. RABA_AUTO_RUN_INTERVAL_MS overrides the minute for local
-// checks; 0 turns the checker off.
-const autoIntervalMs = Number(process.env.RABA_AUTO_RUN_INTERVAL_MS ?? 60_000);
+// Automatic payday runner: check due groups every second and run
+// them, so the 5 second demo payday lands on time and missed
+// periods catch up oldest first. Manual Run payday stays available
+// for anyone and earns that runner the tip.
+// RABA_AUTO_RUN_INTERVAL_MS overrides the second for local checks;
+// 0 turns the checker off.
+const autoIntervalMs = Number(process.env.RABA_AUTO_RUN_INTERVAL_MS ?? 1_000);
 if (autoIntervalMs > 0) {
   let autoRunning = false;
   const tick = async () => {
@@ -124,7 +133,7 @@ if (autoIntervalMs > 0) {
       autoRunning = false;
     }
   };
-  setTimeout(() => void tick(), 5_000).unref?.();
+  setTimeout(() => void tick(), 1_000).unref?.();
   setInterval(() => void tick(), autoIntervalMs).unref?.();
   console.log(`Automatic payday runner checks due groups every ${autoIntervalMs} ms.`);
 }

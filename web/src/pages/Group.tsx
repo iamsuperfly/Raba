@@ -32,9 +32,14 @@ export default function GroupPage({ id }: { id: string }) {
 
   React.useEffect(() => {
     load().catch(() => setMessage({ kind: "plain", text: "This group could not be loaded." }));
-    const timer = setInterval(() => void load().catch(() => undefined), 10_000);
+    const timer = setInterval(
+      () => void load().catch(() => undefined),
+      group?.name === "Demo crew" ? 2_000 : 10_000,
+    );
     return () => clearInterval(timer);
-  }, [load]);
+    // Poll faster only for the 5 second demo group.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load, group?.name]);
 
   const act = async (fn: () => Promise<string>) => {
     if (busy) return;
@@ -72,7 +77,7 @@ export default function GroupPage({ id }: { id: string }) {
       setJustRan(true);
       const paid = r.payslips.filter((s) => s.status === "paid").length;
       const held = r.payslips.filter((s) => s.status === "held").length;
-      return `Payday ran. ${paid} paid${held ? `, ${held} held safe to claim` : ""}. Runner tip ${rusd(r.tipCents)} ${ASSET}. A second run now will be refused.`;
+      return `Payday ran. ${paid} paid${held ? `, ${held} held safe to collect` : ""}. Runner tip ${rusd(r.tipCents)} ${ASSET}. A second run now will be refused.`;
     });
 
   return (
@@ -114,7 +119,7 @@ export default function GroupPage({ id }: { id: string }) {
               <dl className="grid w-full grid-cols-2 gap-4 sm:flex sm:w-auto sm:gap-10 lg:text-right">
                 <div>
                   <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Free balance covers</dt>
-                  <dd className="whitespace-nowrap font-display text-[21px] font-black uppercase leading-tight sm:text-4xl">{group.runwayPaydays} paydays</dd>
+                  <dd className="whitespace-nowrap font-display text-[21px] font-black uppercase leading-tight sm:text-4xl">{group.runwayPaydays.toLocaleString()} paydays</dd>
                 </div>
                 <div>
                   <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Per payday</dt>
@@ -189,12 +194,12 @@ export default function GroupPage({ id }: { id: string }) {
                       disabled={busy}
                       onClick={() =>
                         act(async () => {
-                          const r = await api.claimHeld(group.id, p.id, actor || p.address, wallet.signMessage);
-                          return `${rusd(r.payslip.amountCents)} ${ASSET} claimed for ${p.name}. The payslip is below.`;
+                          const r = await api.collectHeld(group.id, p.id, actor || p.address, wallet.signMessage);
+                          return `${rusd(r.payslip.amountCents)} ${ASSET} collected for ${p.name}. The payslip is below.`;
                         })
                       }
                     >
-                      Claim held pay
+                      Collect held pay
                     </PrimaryButton>
                   </div>
                 )}
@@ -264,7 +269,7 @@ export default function GroupPage({ id }: { id: string }) {
               ? "Your connected wallet is the employer for this group."
               : wallet.address
                 ? "Your connected wallet is not the employer of this group. The service will refuse employer actions from other wallets."
-                : "Connect the employer wallet (JoyID Passkey, MetaMask or SubWallet) to fund, withdraw, or change this group. Employer actions are signed. Anyone can still run payday."}
+                : "Get a test wallet or connect the employer wallet (JoyID Passkey, MetaMask or SubWallet) to fund, withdraw, or change this group. Employer actions are signed. Anyone can still run payday."}
           </p>
 
           <div className="mt-7 grid gap-8 md:grid-cols-2">
@@ -281,7 +286,7 @@ export default function GroupPage({ id }: { id: string }) {
                   Auto-run is {group.autoRun ? "on" : "off"}.
                 </p>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
-                  On: the service checks every minute and pays payday automatically when due,
+                  On: the service checks every second and pays payday automatically when due,
                   oldest owed period first. Tip goes to the Raba service runner. Off: payday only
                   runs when someone presses Run payday manually and earns the tip.
                 </p>
@@ -467,7 +472,7 @@ export default function GroupPage({ id }: { id: string }) {
               <div className="border-t border-pine-ink pt-5">
                 <h3 className="text-sm font-bold text-pine-ink">Close the group</h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
-                  Closing stops every future payday. Started paydays and held shares can still be paid and claimed. Type the
+                  Closing stops every future payday. Started paydays and held shares can still be paid and collected. Type the
                   group name exactly to confirm.
                 </p>
                 <div className="mt-3 flex gap-2">
@@ -501,6 +506,11 @@ export default function GroupPage({ id }: { id: string }) {
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h2 id="slips-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink sm:text-4xl">
               Payslips
+              {group.name === "Demo crew" && (
+                <span className="ml-3 align-middle text-sm font-bold normal-case tracking-normal text-pine">
+                  Last 5 demo paydays
+                </span>
+              )}
             </h2>
             <div className="flex gap-2">
               {(
@@ -542,6 +552,7 @@ export default function GroupPage({ id }: { id: string }) {
               slips={shownSlips}
               peopleIds={group.people.map((person) => person.id)}
               animate={justRan}
+              maxPeriods={group.name === "Demo crew" ? 5 : undefined}
             />
           )}
         </section>

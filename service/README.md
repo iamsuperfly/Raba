@@ -24,7 +24,8 @@ npm start
 node (fnn) for payments. For a local demo with no node, set
 `RABA_RAIL=fake` on purpose: payments then succeed on a test rail that
 sends nothing real, and the log says so plainly. The fake rail is never
-used by default.
+used by default. `RABA_TREASURY=fake` gives local auto top-up balances
+with no testnet key, also logged plainly.
 
 ## Environment
 
@@ -42,8 +43,10 @@ Names only in `.env.example`, values stay out of git.
 | `RABA_ASSET_CODE_HASH`, `RABA_ASSET_HASH_TYPE`, `RABA_ASSET_ARGS` | The same type script in three parts |
 | `RUSD_TYPE_SCRIPT_JSON`, `RUSD_CODE_HASH`, `RUSD_HASH_TYPE`, `RUSD_ARGS` | Older RUSD names, still accepted as a fallback |
 | `FIBER_PAYMENT_TIMEOUT_MS` | How long to wait for a payment to finish, default 60000 |
-| `FIBER_POLL_INTERVAL_MS` | How often to check a payment, default 1000 |
+| `FIBER_POLL_INTERVAL_MS` | How often to check a payment, default 250 |
 | `RABA_RAIL` | Leave unset for Fiber. `fake` only for a local demo |
+| `RABA_TREASURY` | Leave unset for the on-chain treasury. `fake` only for a local demo |
+| `RABA_AUTO_RUN_INTERVAL_MS` | Auto-run check interval, default 1000. `0` turns the checker off |
 
 The asset type script is config, not code, because the testnet token can
 be redeployed. In the hosted demo the bootstrap derives the TUSD type
@@ -56,35 +59,41 @@ its own keys and this service only talks to its local RPC.
 - A group holds 1 to 100 people. Each person has a name, a payee label, a
   Fiber node pubkey and/or a CKB testnet address (an invoice string can be
   stored too), and an amount per period. No duplicates, no zero amounts.
-- Payday repeats every period, from 60 seconds to 366 days, starting at
-  the first payday time. The runner tip is 0 to 10 in the group asset, TUSD in the live demo.
-- Auto-run checks due groups every minute and runs them, tip to the Raba service runner. Anyone can also run payday manually once a period is due, named by wallet address
-  string, and earns the tip. Each person is paid exactly once per period,
-  in the order they are stored. Missed periods are paid oldest first, one
-  period per run call.
+- Payday repeats every period, starting at the first payday time. User
+  groups run from 60 seconds to 366 days. The hosted demo group pays
+  every 5 seconds and can only be seeded by the service over loopback.
+  The runner tip is 0 to 10 in the group asset, TUSD in the live demo.
+- Auto-run checks due groups every second and runs them, tip to the Raba
+  service runner, catching up missed periods oldest first. Anyone can
+  also run payday manually once a period is due, named by wallet address
+  string, and earns the tip. Each person is paid exactly once per period.
+  User groups pay in stored order. Demo people are paid in parallel over
+  the demo channel so a payday lands inside its 5 seconds. Payslip order
+  never changes.
 - The period counter advances and is saved before any payment is
   attempted, so a second run for the same period is refused with a plain
   reason. A per group queue in the process also stops concurrent runs and
-  claims from overlapping, so a double click cannot pay twice.
-- If paying one person fails, that share is held for that person to claim
-  later. Everyone else is still paid. Only that person can claim it.
+  collects from overlapping, so a double click cannot pay twice.
+- If paying one person fails, that share is held for that person to
+  collect later. Everyone else is still paid. Only that person can
+  collect it.
 - If the runner tip fails after people are paid, the tip is held for the
-  runner to claim. People are never paid twice to fix a tip.
+  runner to collect. People are never paid twice to fix a tip.
 - Money owed for a started period cannot be withdrawn. Owed is unpaid
   started periods times (period total plus tip), plus everything held.
   Free is balance minus owed, floor zero. Runway is free divided by
   (period total plus tip), and zero after the group is closed. Only free
   balance can be withdrawn, and only by the employer.
-- A run is refused, without using up the period, when the group does not
-  hold enough to pay the period and tip in full. Fund the group, then run
-  again.
+- If the group does not hold enough to pay a started period and tip in
+  full, every share for that period is held and owed. The owner tops up,
+  then held shares are paid oldest first. No wallet is auto debited.
 - People can be added, changed or removed only when no started period is
   unpaid, and not after close. The last person cannot be removed.
 - Closing a group stops future periods. Started paydays still run.
 - Employer handover is two steps: the current employer starts it, the new
   employer accepts it, and the current employer can cancel before accept.
 - Anyone can fund a group. Every payment gets a payslip: group, period,
-  person, amount, status paid or held or claimed, payment hash when
+  person, amount, status paid or held or collected, payment hash when
   available, timestamp, runner. Every run records runner, period, paid
   count, held count and tip, so a proof page can mark each runner as ours
   (the employer or a payee) or outside.
@@ -120,8 +129,13 @@ Employer only actions take the employer address from the
 | `POST /groups/:id/handover/accept` | new employer | `newEmployer` | group |
 | `POST /groups/:id/run` | anyone | `runner` | manual run, run record with `ours` and `auto` flags, payslips, group |
 | `POST /groups/:id/auto-run` | employer, signed for wallet groups | `enabled` | group with `autoRun` on or off |
-| `POST /groups/:id/claim` | the person or runner owed | `payslipId`, `claimant`, optional `nodePubkey`, `ckbAddress`, `invoice` for where to send it | payslip, group |
-| `GET /groups/:id/payslips` | anyone | | every payslip, tips included with `kind: "tip"` |
+| `POST /groups/:id/collect-held` | the person or runner owed, signed for wallet addresses | `payslipId`, `collector`, optional `nodePubkey`, `ckbAddress`, `invoice` for where to send it | payslip, group |
+| `POST /groups/:id/pay-held` | employer, signed for wallet groups | | held payslips paid oldest first, group |
+| `GET /groups/:id/payslips` | anyone | optional `?limit=N` for the latest N | payslips, tips included with `kind: "tip"` |
+| `GET /wallets/:address` | anyone | | wallet balance on chain, committed, available, next automatic refill |
+| `POST /wallets/:address/auto-topup` | anyone, no signature to receive | | wallet, amount topped up, transaction hash when sent. Idempotent inside the 24 hour window |
+| `GET /wallets/:address/groups` | anyone | | groups this wallet employs |
+| `GET /wallets/:address/held` | anyone | | held payslips this wallet can collect |
 | `GET /groups/:id/proof` | anyone | | totals, runs with `ours`, payslips, and the full ledger of every movement |
 
 ## How payments reach Fiber
@@ -143,7 +157,7 @@ Two rails implement it.
   TUSD in the live demo.
 - A CKB address on its own cannot receive keysend, which needs a node
   pubkey. That payment fails in plain words and the share is held, ready
-  to claim with a node pubkey or an invoice.
+  to collect with a node pubkey or an invoice.
 - After sending, it polls `get_payment` with the payment hash until the
   status is Success or Failed, or the timeout passes. A timeout holds the
   share rather than guessing. RPC integer fields are hex strings both
@@ -162,8 +176,12 @@ local demo only. The server entrypoint never picks it by default.
 Hosted state is persistent in Supabase Postgres through its REST API. Schema lives in `supabase/schema.sql` at the repo root, run it once per project:
 the whole service state is one JSON row in the service-only
 `raba_state` table, upserted on every save, flushed before the HTTP
-layer answers a change and on SIGTERM. Groups, payslips, claim records
-and the spent ledger survive redeploys. Without the Supabase variables
+layer answers a change and on SIGTERM. Groups, payslips, top-up records
+and the spent ledger survive redeploys. Demo history is bounded on every
+save: the last 50 finished demo payslips and 10 demo runs in full, every
+held share kept, older finished demo payslips totalled into one aggregate
+ledger entry per kind so proof totals still add up. User groups are never
+pruned. Without the Supabase variables
 the service falls back to local SQLite through `node:sqlite`, records
 as rows in `raba.db` under `RABA_DATA_DIR`, saved in one transaction
 per change. The period counter save before payments uses the same path.
@@ -171,23 +189,29 @@ per change. The period counter save before payments uses the same path.
 Wallet TUSD balance is read live from xUDT cells on CKB testnet.
 Available funding is the on-chain balance minus TUSD already committed
 to own groups, recorded in a spent ledger, so the same coins cannot be
-counted twice. A wallet already holding a full claim on chain with no
-claim record is treated as already claimed, with the 24 hour cooldown
-running from first observation.
+counted twice. Auto top-up runs when a wallet opens or connects: at most
+once every 24 hours it sends only the difference needed to bring the
+available balance back to 10001 test TUSD, minting first if the treasury
+is low. A wallet already at or above the target gets nothing and its
+next due time is recorded. Older manual records migrate onto the same
+24 hour window and totals.
 
 ## What is proven, and what is not
 
 Proven by the test suite (`npm test`, node:test, fake rail, injected
 clock): exactly once per period, second run refused, counter advances
 before payment, missed periods oldest first, held share on failure with
-claim by the owner only and refusal for everyone else, owed, free and
+collect by the owner only and refusal for everyone else, owed, free and
 runway maths including the zero floor, withdraw refused above free and
 held money locked, schedule locked while a started period is unpaid, add,
 change and remove rules including the last person, close behaviour,
 two-step handover with cancel, every validation limit (0 and 101 people,
 period too short and too long, tip too large, duplicate person, zero
 amount), tip paid to the runner, tip failure held for the runner with no
-double pay, concurrent runs and claims paying once, proof totals and ours
+double pay, concurrent runs and collects paying once, auto top-up to
+10001 once a day with only the difference sent, legacy record migration,
+the 5 second demo period with the 60 second user floor, demo history
+pruning with proof totals intact, proof totals and ours
 marking, state surviving a restart through SQLite and through the persistent Supabase store, on-chain wallet balance reads with the spent ledger refusing double counting, the Fiber rail request
 shapes and polling against a fake node, and the full flow over HTTP.
 
@@ -202,18 +226,19 @@ has a wallet address and no Fiber node.
 ## Honest limits
 
 - Not audited. This is a hackathon build on testnet.
-- Own group employer and claim actions need a fresh wallet signature,
+- Actions that move money need a fresh wallet signature,
   checked against the named CKB testnet address, one use only. The demo
   group is managed by the service on loopback only. Older address based
   checks remain only inside that boundary: the
   caller states an address and the service compares strings. That is not
   proof of ownership. Signature verification is the production step, for
-  employer actions, claims and runner identity alike.
+  employer actions, collects and runner identity alike. Receiving the
+  automatic test top-up needs no signature.
 - Funding credits the group balance when `fund` is called, checked
   against the wallet balance read live from chain minus amounts already
   committed to groups, with a wallet signature. In this test build the
   committed coins stay in the wallet, so a production build must settle
-  funding from the wallet itself before it counts. Withdrawals, paydays, tips and claims do go through the rail and
+  funding from the wallet itself before it counts. Withdrawals, paydays, tips and collects do go through the rail and
   only move the balance when the rail says the payment succeeded.
 - Amounts, addresses, payslips and the ledger are public to anyone who can
   reach the API. There is no privacy layer.
@@ -223,4 +248,4 @@ has a wallet address and no Fiber node.
 - If the process dies in the middle of a run, the period is already used
   and the run record may be missing, but every unpaid share was written
   as a held payslip before payments started, so each person can still
-  claim exactly their share and the employer cannot withdraw it.
+  collect exactly their share and the employer cannot withdraw it.

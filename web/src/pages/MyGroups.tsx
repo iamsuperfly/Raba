@@ -4,7 +4,7 @@ import { Countdown, Notice, PrimaryButton, go } from "../components/ui";
 import { ASSET, periodLabel, rusd, shortAddress } from "../lib";
 import { useWallet } from "../wallet";
 
-export function ClaimPanel({
+export function WalletPanel({
   groupsCount,
   heldCount,
   heldCents,
@@ -17,89 +17,178 @@ export function ClaimPanel({
 } = {}) {
   const wallet = useWallet();
   const [info, setInfo] = React.useState<WalletInfo | null>(null);
+  const [ownCounts, setOwnCounts] = React.useState<{
+    groups: number;
+    held: number;
+    heldCents: number;
+  } | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
     if (!wallet.address) return;
     try {
-      const { wallet: next } = await api.walletInfo(wallet.address);
+      const [{ wallet: next }, mine, heldResult] = await Promise.all([
+        api.walletInfo(wallet.address),
+        groupsCount === undefined
+          ? api.myGroups(wallet.address)
+          : Promise.resolve(null),
+        heldCount === undefined
+          ? api.heldFor(wallet.address)
+          : Promise.resolve(null),
+      ]);
       setInfo(next);
-    } catch {
+      if (mine && heldResult) {
+        setOwnCounts({
+          groups: mine.groups.length,
+          held: heldResult.held.length,
+          heldCents: heldResult.held.reduce(
+            (sum, slip) => sum + slip.amountCents,
+            0,
+          ),
+        });
+      }
+      setError(null);
+    } catch (e) {
       setInfo(null);
+      setError(
+        e instanceof Error ? e.message : "Wallet balance could not load.",
+      );
     }
-  }, [wallet.address]);
+  }, [wallet.address, groupsCount, heldCount]);
 
   React.useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, wallet.topUpVersion]);
 
   if (!wallet.address) {
     return (
       <div className="border-2 border-pine-ink bg-white p-5 shadow-[6px_6px_0_#02120b]">
-        <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-pine">Your wallet</p>
+        <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-pine">
+          Your wallet
+        </p>
         <h2 className="mt-2 font-display text-3xl font-black uppercase text-pine-ink">
-          Claim 10001 test {ASSET}
+          Get a test wallet
         </h2>
         <p className="mt-2 leading-relaxed text-pine-ink/75">
-          Connect JoyID Passkey, MetaMask or SubWallet, claim test dollars to your CKB testnet
-          wallet, then fund your own group. The demo payday needs no wallet and stays separate.
+          One click. The wallet is made in this browser and stays in this
+          browser only. Test money only, topped up automatically to 10001
+          test {ASSET} once a day, no signature needed to receive. The demo
+          payday needs no wallet and stays separate.
         </p>
-        <PrimaryButton onClick={wallet.connect} className="mt-4 px-6 py-3">
-          Connect wallet
-        </PrimaryButton>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <PrimaryButton
+            onClick={() => {
+              setBusy(true);
+              void wallet
+                .getTestWallet()
+                .catch((e: unknown) =>
+                  setError(
+                    e instanceof Error
+                      ? e.message
+                      : "The test wallet could not be made.",
+                  ),
+                )
+                .finally(() => setBusy(false));
+            }}
+            disabled={busy}
+            className="px-6 py-3"
+          >
+            {busy
+              ? "Making your test wallet..."
+              : wallet.hasTestWallet
+                ? "Open my test wallet"
+                : "Get test wallet"}
+          </PrimaryButton>
+          <button
+            onClick={wallet.connect}
+            className="press border-2 border-pine-ink bg-cream px-5 py-3 font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
+          >
+            Connect existing wallet
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-pine-ink/65">
+          Existing wallet means JoyID Passkey, MetaMask or SubWallet on CKB
+          testnet. It gets the same automatic top-up.
+        </p>
+        {error && (
+          <div className="mt-3">
+            <Notice kind="plain">{error}</Notice>
+          </div>
+        )}
       </div>
     );
   }
 
-  const claim = async () => {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const result = await api.claimTestDollar(wallet.address as string, wallet.signMessage);
-      setInfo(result.wallet);
-      setMessage(`Claimed 10001 test ${ASSET} on CKB testnet. Transaction ${result.txHash.slice(0, 18)}...`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "The claim could not be sent.");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const shownGroups = groupsCount ?? ownCounts?.groups;
+  const shownHeld = heldCount ?? ownCounts?.held;
+  const shownHeldCents = heldCents ?? ownCounts?.heldCents ?? 0;
+  const refillLine = !info
+    ? null
+    : info.topUpDue
+      ? `Automatic refill to 10001 test ${ASSET} is due. It runs when the wallet opens, no button and no signature to receive.`
+      : info.balanceCents >= info.topUpTargetCents
+        ? `Topped up to 10001 test ${ASSET}. Next automatic refill ${
+            info.nextTopUpAt
+              ? new Date(info.nextTopUpAt).toLocaleString()
+              : "tomorrow"
+          }.`
+        : `Next automatic refill back to 10001 test ${ASSET}: ${
+            info.nextTopUpAt
+              ? new Date(info.nextTopUpAt).toLocaleString()
+              : "tomorrow"
+          }. No button, no signature to receive.`;
 
   return (
-    <div className={`border-2 border-pine-ink bg-white shadow-[6px_6px_0_#02120b] ${compact ? "p-4" : "p-5"}`}>
-      <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-pine">Your wallet</p>
-      <h2 className={`mt-1 font-display font-black uppercase text-pine-ink ${compact ? "text-2xl" : "text-3xl"}`}>
-        {info ? `${rusd(info.balanceCents)} ${ASSET}` : "Claim test dollars"}
+    <div
+      className={`@container border-2 border-pine-ink bg-white shadow-[6px_6px_0_#02120b] ${compact ? "p-4" : "p-5"}`}
+    >
+      <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-pine">
+        {wallet.kind === "test"
+          ? "Test wallet, this browser only, test money"
+          : `${wallet.walletName ?? "Connected wallet"} on CKB testnet`}
+      </p>
+      <h2
+        className={`mt-1 font-display font-black uppercase text-pine-ink ${compact ? "text-2xl" : "text-3xl"}`}
+      >
+        {info ? `${rusd(info.balanceCents)} ${ASSET}` : "Loading wallet..."}
       </h2>
       {info && (
-        <dl className={`mt-3 grid gap-px border-2 border-pine-ink bg-pine-ink text-sm ${compact ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"}`}>
+        <dl
+          className={`mt-3 grid gap-px border-2 border-pine-ink bg-pine-ink text-sm ${compact ? "grid-cols-2 @lg:grid-cols-4" : "grid-cols-2"}`}
+        >
           {[
             ["Wallet", shortAddress(wallet.address)],
             ["On chain", `${rusd(info.onChainCents)} ${ASSET}`],
             ["Committed to groups", `${rusd(info.spentCents)} ${ASSET}`],
             ["Available to fund", `${rusd(info.balanceCents)} ${ASSET}`],
-            ["My groups", groupsCount === undefined ? "See below" : String(groupsCount)],
             [
-              "Held to claim",
-              heldCount === undefined
-                ? "See held panel"
-                : `${heldCount} (${rusd(heldCents ?? 0)} ${ASSET})`,
+              "My groups",
+              shownGroups === undefined ? "Loading..." : String(shownGroups),
             ],
             [
-              "Next claim",
-              info.canClaim
-                ? "Available now"
-                : info.nextClaimAt
-                  ? new Date(info.nextClaimAt).toLocaleString()
-                  : "Available now",
+              "Held for you",
+              shownHeld === undefined
+                ? "Loading..."
+                : `${shownHeld} (${rusd(shownHeldCents)} ${ASSET})`,
+            ],
+            [
+              "Next refill",
+              info.topUpDue
+                ? "Due now, automatic"
+                : info.nextTopUpAt
+                  ? new Date(info.nextTopUpAt).toLocaleString()
+                  : "Automatic daily",
             ],
           ].map(([label, value]) => (
             <div key={label} className="bg-cream px-3 py-2">
-              <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-pine">{label}</dt>
-              <dd className="mt-0.5 break-all font-mono font-bold text-pine-ink" title={label === "Wallet" ? (wallet.address ?? undefined) : undefined}>
+              <dt className="text-[11px] font-bold uppercase tracking-[0.14em] text-pine">
+                {label}
+              </dt>
+              <dd
+                className="mt-0.5 break-all font-mono font-bold text-pine-ink"
+                title={label === "Wallet" ? (wallet.address ?? undefined) : undefined}
+              >
                 {value}
               </dd>
             </div>
@@ -108,34 +197,52 @@ export function ClaimPanel({
       )}
       {!compact && (
         <p className="mt-2 leading-relaxed text-pine-ink/75">
-          Wallet {ASSET} balance on chain, read live from your wallet cells, minus {ASSET} already
-          committed to your groups. Claim 10001 test {ASSET} once every 24 hours, sent on chain to
-          your wallet. Test money only, not RUSD and not USDC.
+          Wallet {ASSET} balance on chain, read live from your wallet cells,
+          minus {ASSET} already committed to your groups. Test money only,
+          not RUSD and not USDC.
         </p>
       )}
-      {info && !info.canClaim && info.nextClaimAt && (
-        <p className="mt-2 text-sm font-bold text-pine">
-          Next claim after {new Date(info.nextClaimAt).toLocaleString()}.
-        </p>
+      {refillLine && <p className="mt-2 text-sm font-bold text-pine">{refillLine}</p>}
+      {!compact && wallet.topUpMessage && (
+        <div className="mt-3">
+          <Notice kind="plain">{wallet.topUpMessage}</Notice>
+        </div>
       )}
-      {message && <Notice kind="plain">{message}</Notice>}
-      {error && <Notice kind="plain">{error}</Notice>}
+      {error && (
+        <div className="mt-3">
+          <Notice kind="plain">{error}</Notice>
+        </div>
+      )}
       <div className="mt-4 flex flex-wrap gap-3">
-        <PrimaryButton onClick={claim} disabled={busy || (info ? !info.canClaim : false)} className="px-6 py-3">
-          {busy ? "Claiming..." : `Claim 10001 test ${ASSET}`}
-        </PrimaryButton>
-        <button
-          onClick={() => go("/create")}
-          className="press border-2 border-pine-ink bg-cream px-6 py-3 font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
-        >
+        <PrimaryButton onClick={() => go("/create")} className="px-6 py-3">
           Create my group
-        </button>
+        </PrimaryButton>
+        {wallet.kind === "test" ? (
+          <button
+            onClick={wallet.connect}
+            className="press border-2 border-pine-ink bg-cream px-5 py-3 font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
+          >
+            Connect existing wallet instead
+          </button>
+        ) : (
+          <button
+            onClick={() => void wallet.getTestWallet()}
+            className="press border-2 border-pine-ink bg-cream px-5 py-3 font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
+          >
+            {wallet.hasTestWallet ? "Open my test wallet" : "Get test wallet"}
+          </button>
+        )}
       </div>
-      {info?.lastClaimExplorerUrl && (
+      {info?.lastTopUpExplorerUrl && (
         <p className="mt-3 break-all text-sm">
-          Last claim proof:{" "}
-          <a className="font-bold text-pine underline" href={info.lastClaimExplorerUrl} target="_blank" rel="noreferrer">
-            {info.lastClaimExplorerUrl}
+          Last top-up proof:{" "}
+          <a
+            className="font-bold text-pine underline"
+            href={info.lastTopUpExplorerUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {info.lastTopUpExplorerUrl}
           </a>
         </p>
       )}
@@ -174,15 +281,15 @@ export default function MyGroups() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const claimSlip = async (slip: HeldSlip) => {
+  const collectSlip = async (slip: HeldSlip) => {
     if (!wallet.address) return;
     setBusyId(slip.id);
     setError(null);
     try {
-      await api.claimSlip(slip.groupId, slip.id, wallet.address, wallet.signMessage);
+      await api.collectSlip(slip.groupId, slip.id, wallet.address, wallet.signMessage);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "That held share could not be claimed yet.");
+      setError(e instanceof Error ? e.message : "That held share could not be collected yet.");
     } finally {
       setBusyId(null);
     }
@@ -215,7 +322,7 @@ export default function MyGroups() {
         </div>
 
         <div className="mt-5">
-          <ClaimPanel
+          <WalletPanel
             compact
             groupsCount={groups.length}
             heldCount={held.length}
@@ -226,7 +333,7 @@ export default function MyGroups() {
         {held.length > 0 && (
           <section className="mt-4 border-2 border-pine-ink bg-pine p-4 text-cream shadow-[6px_6px_0_#02120b]">
             <h2 className="text-sm font-extrabold uppercase tracking-[0.14em]">
-              Held for you: {held.length} to claim
+              Held for you: {held.length} to collect
             </h2>
             <ul className="mt-3 space-y-2">
               {held.map((slip) => (
@@ -236,11 +343,11 @@ export default function MyGroups() {
                     <span className="font-mono font-bold">{rusd(slip.amountCents)} {ASSET}</span>
                   </span>
                   <button
-                    onClick={() => void claimSlip(slip)}
+                    onClick={() => void collectSlip(slip)}
                     disabled={busyId === slip.id}
                     className="press bg-cream px-3 py-1.5 text-sm font-black text-pine-ink disabled:opacity-50"
                   >
-                    {busyId === slip.id ? "Claiming..." : "Claim on chain"}
+                    {busyId === slip.id ? "Collecting..." : "Collect on chain"}
                   </button>
                 </li>
               ))}
@@ -283,7 +390,7 @@ export default function MyGroups() {
           <div className="mt-4 border-2 border-dashed border-pine-ink bg-white p-6 text-center">
             <p className="font-display text-2xl font-black uppercase text-pine-ink">No groups yet</p>
             <p className="mx-auto mt-1 max-w-md text-pine-ink/70">
-              Claim test {ASSET}, create a group, fund it, then watch the countdown here.
+              Your wallet is topped up automatically. Create a group, fund it, then watch the countdown here.
             </p>
           </div>
         )}

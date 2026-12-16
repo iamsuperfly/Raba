@@ -24,7 +24,11 @@ export const shortAddress = (a: string): string =>
   a.length > 18 ? `${a.slice(0, 10)}...${a.slice(-6)}` : a;
 
 export function periodLabel(seconds: number): string {
-  if (seconds < 3600) return `every ${Math.round(seconds / 60)} minute${seconds === 60 ? "" : "s"}`;
+  if (seconds < 60) return `every ${seconds} second${seconds === 1 ? "" : "s"}`;
+  if (seconds < 3600)
+    return seconds % 60 === 0
+      ? `every ${seconds / 60} minute${seconds === 60 ? "" : "s"}`
+      : `every ${seconds.toLocaleString()} seconds`;
   if (seconds < 86400) return `every ${Math.round(seconds / 3600)} hour${seconds === 3600 ? "" : "s"}`;
   if (seconds === 86400) return "every day";
   if (seconds === 604800) return "every week";

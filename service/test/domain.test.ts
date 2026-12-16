@@ -141,7 +141,7 @@ test("committed balance syncs from group funding records", async () => {
   assert.equal(ctx.service.getGroup(view.group.id).group.walletOwned, true);
 });
 
-test("a failed payment is held, everyone else is paid, only that person can claim", async () => {
+test("a failed payment is held, everyone else is paid, only that person can collect", async () => {
   const ctx = setup();
   const id = await fundedGroup(ctx);
   ctx.rail.failFor.add("ckt1ada");
@@ -156,22 +156,22 @@ test("a failed payment is held, everyone else is paid, only that person can clai
   assert.equal(result.view.owedBaseUnits, 2n * RUSD);
 
   await assert.rejects(
-    ctx.service.claimHeld(id, held.id, "ckt1bola"),
+    ctx.service.collectHeld(id, held.id, "ckt1bola"),
     /Only the person this share belongs to/,
   );
   await assert.rejects(
-    ctx.service.claimHeld(id, held.id, EMPLOYER),
+    ctx.service.collectHeld(id, held.id, EMPLOYER),
     /Only the person this share belongs to/,
   );
-  // Claim while the rail still fails: share stays held.
-  await assert.rejects(ctx.service.claimHeld(id, held.id, "ckt1ada"), /stays held/);
+  // Collect while the rail still fails: share stays held.
+  await assert.rejects(ctx.service.collectHeld(id, held.id, "ckt1ada"), /stays held/);
   assert.equal(ctx.service.payslips(id).find((s) => s.id === held.id)?.status, "held");
 
   ctx.rail.failFor.clear();
-  const claimed = await ctx.service.claimHeld(id, held.id, "ckt1ada");
-  assert.equal(claimed.status, "claimed");
-  assert.ok(claimed.paymentHash);
-  await assert.rejects(ctx.service.claimHeld(id, held.id, "ckt1ada"), /already been claimed/);
+  const collected = await ctx.service.collectHeld(id, held.id, "ckt1ada");
+  assert.equal(collected.status, "claimed");
+  assert.ok(collected.paymentHash);
+  await assert.rejects(ctx.service.collectHeld(id, held.id, "ckt1ada"), /already been collected/);
 });
 
 test("owed, free and runway maths", async () => {
@@ -444,12 +444,12 @@ test("tip failure holds the tip for the runner and never re-pays people", async 
   assert.ok(tipSlip);
   assert.equal(ctx.service.getGroup(id).totalHeldBaseUnits, RUSD / 2n);
   await assert.rejects(
-    ctx.service.claimHeld(id, tipSlip.id, "ckt1someone"),
+    ctx.service.collectHeld(id, tipSlip.id, "ckt1someone"),
     /Only the runner/,
   );
   ctx.rail.failFor.clear();
-  const claimed = await ctx.service.claimHeld(id, tipSlip.id, RUNNER);
-  assert.equal(claimed.status, "claimed");
+  const collected = await ctx.service.collectHeld(id, tipSlip.id, RUNNER);
+  assert.equal(collected.status, "claimed");
   assert.equal(ctx.service.proof(id).totals.tipsPaidBaseUnits, RUSD / 2n);
   assert.equal(ctx.service.proof(id).totals.tipsHeldBaseUnits, 0n);
 });
@@ -470,7 +470,7 @@ test("concurrent runs pay once", async () => {
   assert.equal(ctx.service.getGroup(id).group.processedPeriods, 1);
 });
 
-test("concurrent claims pay once", async () => {
+test("concurrent collects pay once", async () => {
   const ctx = setup();
   const id = await fundedGroup(ctx);
   ctx.rail.failFor.add("ckt1ada");
@@ -480,8 +480,8 @@ test("concurrent claims pay once", async () => {
   ctx.rail.failFor.clear();
   ctx.rail.delayMs = 20;
   const results = await Promise.allSettled([
-    ctx.service.claimHeld(id, held.id, "ckt1ada"),
-    ctx.service.claimHeld(id, held.id, "ckt1ada"),
+    ctx.service.collectHeld(id, held.id, "ckt1ada"),
+    ctx.service.collectHeld(id, held.id, "ckt1ada"),
   ]);
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(results.filter((r) => r.status === "rejected").length, 1);

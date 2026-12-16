@@ -9,7 +9,7 @@ const KIND_LABEL: Record<string, string> = {
   held: "Held",
   tip: "Runner tip",
   withdraw: "Withdrawn",
-  claim: "Claimed",
+  collected: "Collected",
 };
 
 export default function ProofPage({ id }: { id: string }) {
@@ -71,6 +71,14 @@ export default function ProofPage({ id }: { id: string }) {
     );
 
   const t = proof.totals;
+  const sortedLedger = [...proof.ledger].sort((a, b) =>
+    b.at.localeCompare(a.at),
+  );
+  // Demo receipts show the last 5 paydays in the UI. The proof
+  // ledger follows the same rule on screen, while the CSV keeps
+  // every kept line, including the totalled older demo paydays.
+  const shownLedger =
+    group.name === "Demo crew" ? sortedLedger.slice(0, 30) : sortedLedger;
   const equation: [string, number][] = [
     ["Paid out", t.paidCents],
     ["Held for people", t.heldCents],
@@ -199,6 +207,13 @@ export default function ProofPage({ id }: { id: string }) {
             </h2>
             <GhostButton onClick={downloadCsv}>Download CSV</GhostButton>
           </div>
+          {group.name === "Demo crew" && (
+            <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
+              The demo pays every 5 seconds, so this page shows its last
+              movements. Older demo paydays are totalled into single ledger
+              lines, kept in the CSV, and counted in every check above.
+            </p>
+          )}
           <div className="mt-5 overflow-x-auto rounded-none border border-pine-ink bg-cream-3">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
@@ -212,7 +227,7 @@ export default function ProofPage({ id }: { id: string }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-pine/10">
-                {[...proof.ledger].sort((a, b) => b.at.localeCompare(a.at)).map((l) => (
+                {shownLedger.map((l) => (
                   <tr key={l.id}>
                     <td className="whitespace-nowrap px-4 py-3 text-pine-ink/70">{dateTime(l.at)}</td>
                     <td className="px-4 py-3 font-semibold text-pine-ink">

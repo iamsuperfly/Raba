@@ -152,7 +152,7 @@ function proofJson(proof: ProofData) {
       funded: pair(totals.fundedBaseUnits),
       withdrawn: pair(totals.withdrawnBaseUnits),
       paidToPeople: pair(totals.paidToPeopleBaseUnits),
-      claimed: pair(totals.claimedBaseUnits),
+      collected: pair(totals.collectedBaseUnits),
       held: pair(totals.heldBaseUnits),
       tipsPaid: pair(totals.tipsPaidBaseUnits),
       tipsHeld: pair(totals.tipsHeldBaseUnits),
@@ -320,18 +320,18 @@ export function createHttpServer(
       onChainRUSD: formatRusd(w.onChainBaseUnits),
       spentBaseUnits: w.spentBaseUnits.toString(),
       spentRUSD: formatRusd(w.spentBaseUnits),
-      totalClaimedBaseUnits: w.totalClaimedBaseUnits.toString(),
-      claimAmountBaseUnits: w.claimAmountBaseUnits.toString(),
-      claimAmountRUSD: formatRusd(w.claimAmountBaseUnits),
-      canClaim: w.canClaim,
-      lastClaimAt: w.lastClaimAt ?? null,
-      nextClaimAt: w.nextClaimAt ?? null,
-      claims: w.claims.map((claim) => ({
-        txHash: claim.txHash,
-        amountBaseUnits: claim.amountBaseUnits.toString(),
-        amountRUSD: formatRusd(claim.amountBaseUnits),
-        timestamp: claim.timestamp,
-        explorerUrl: `https://explorer.nervos.org/aggron/transaction/${claim.txHash}`,
+      totalToppedUpBaseUnits: w.totalToppedUpBaseUnits.toString(),
+      topUpTargetBaseUnits: w.topUpTargetBaseUnits.toString(),
+      topUpTargetRUSD: formatRusd(w.topUpTargetBaseUnits),
+      topUpDue: w.topUpDue,
+      lastTopUpAt: w.lastTopUpAt ?? null,
+      nextTopUpAt: w.nextTopUpAt ?? null,
+      topUps: w.topUps.map((topUp) => ({
+        txHash: topUp.txHash,
+        amountBaseUnits: topUp.amountBaseUnits.toString(),
+        amountRUSD: formatRusd(topUp.amountBaseUnits),
+        timestamp: topUp.timestamp,
+        explorerUrl: `https://explorer.nervos.org/aggron/transaction/${topUp.txHash}`,
       })),
     };
   };
@@ -371,13 +371,20 @@ export function createHttpServer(
         if (parts.length === 2 && method === "GET") {
           return await reply(response, 200, { wallet: await walletJson(address) });
         }
-        if (parts[2] === "claim-test-dollar" && method === "POST") {
-          await signed("claim-test-dollar", address, ["AmountBaseUnits: 1000100000000"], body);
-          const result = await service.claimTestDollar(address);
+        // Automatic top-up to 10001 test TUSD, once every 24 hours.
+        // No signature to receive test money. Idempotent inside the
+        // window: a repeat call sends nothing and says when the next
+        // top-up is due.
+        if (parts[2] === "auto-topup" && method === "POST") {
+          const result = await service.autoTopUp(address);
           return await reply(response, 200, {
             wallet: await walletJson(address),
+            toppedUpBaseUnits: result.toppedUpBaseUnits.toString(),
+            toppedUpRUSD: formatRusd(result.toppedUpBaseUnits),
             txHash: result.txHash,
-            explorerUrl: `https://explorer.nervos.org/aggron/transaction/${result.txHash}`,
+            explorerUrl: result.txHash
+              ? `https://explorer.nervos.org/aggron/transaction/${result.txHash}`
+              : null,
           });
         }
         if (parts[2] === "groups" && method === "GET") {
@@ -419,6 +426,16 @@ export function createHttpServer(
               ? body.periodSeconds
               : Number(body.periodSeconds);
           const employer = employerOf(request, body);
+          // The 5 second demo group is seeded by the service itself
+          // over loopback. A visitor cannot create a group with the
+          // demo name or a period under the 60 second user floor.
+          const isDemoSeed = text(body, "name") === "Demo crew";
+          if (isDemoSeed && !isLoopback(request)) {
+            throw new DomainError(
+              "Payday must be at least 60 seconds apart for your own group. The 5 second period is the live demo only.",
+              403,
+            );
+          }
           const walletOwned = readAuth(body) !== undefined;
           if (walletOwned) {
             await signed("create-group", employer, [
@@ -438,6 +455,7 @@ export function createHttpServer(
             firstPaydayAt: firstPaydayAt(body),
             runnerTipBaseUnits: readAmount(body, "runnerTip", false) ?? 0n,
             autoRun: body.autoRun !== false,
+            allowShortPeriod: isDemoSeed && isLoopback(request),
           });
           return await reply(response, 201, { group: groupJson(view) });
         }
@@ -450,8 +468,14 @@ export function createHttpServer(
         return await reply(response, 200, { group: groupJson(service.getGroup(groupId)) });
       }
       if (action === "payslips" && method === "GET") {
+        const all = service.payslips(groupId);
+        const limitRaw = Number(url.searchParams.get("limit") ?? 0);
+        const slips =
+          Number.isInteger(limitRaw) && limitRaw > 0
+            ? all.slice(0, limitRaw)
+            : all;
         return await reply(response, 200, {
-          payslips: service.payslips(groupId).map(payslipJson),
+          payslips: slips.map(payslipJson),
         });
       }
       if (action === "proof" && method === "GET") {
@@ -578,15 +602,15 @@ export function createHttpServer(
           group: groupJson(result.view),
         });
       }
-      if (action === "claim" && method === "POST") {
-        const claimant = text(body, "claimant") ?? "";
-        if (claimant.startsWith("ckt1")) {
-          await signed("claim-held", claimant, [`Group: ${groupId}`, `Payslip: ${text(body, "payslipId") ?? ""}`], body);
+      if (action === "collect-held" && method === "POST") {
+        const collector = text(body, "collector") ?? "";
+        if (collector.startsWith("ckt1")) {
+          await signed("collect-held", collector, [`Group: ${groupId}`, `Payslip: ${text(body, "payslipId") ?? ""}`], body);
         }
-        const slip = await service.claimHeld(
+        const slip = await service.collectHeld(
           groupId,
           text(body, "payslipId") ?? "",
-          text(body, "claimant") ?? "",
+          collector,
           {
             nodePubkey: text(body, "nodePubkey") ?? text(body, "payeeNodePubkey"),
             ckbAddress: text(body, "ckbAddress"),

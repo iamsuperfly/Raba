@@ -21,12 +21,12 @@ function fakeSupabase() {
   return { fetchImpl, hasRow: () => row !== undefined };
 }
 
-test("groups, claim record and spent ledger survive a restart", async () => {
+test("groups, top-up record and spent ledger survive a restart", async () => {
   const db = fakeSupabase();
   const treasury = new FakeTreasury();
   const store1 = await SupabaseStore.create("https://example.supabase.co", "test-key", db.fetchImpl);
   const first = new RabaService({ rail: new FakeRail(), store: store1, treasury });
-  await first.claimTestDollar("ckt1ownerwallet");
+  await first.autoTopUp("ckt1ownerwallet");
   const group = first.createGroup({
     name: "Survives",
     employer: "ckt1ownerwallet",
@@ -51,5 +51,5 @@ test("groups, claim record and spent ledger survive a restart", async () => {
   assert.equal(wallet.onChainBaseUnits, 10001n * RUSD);
   assert.equal(wallet.spentBaseUnits, 100n * RUSD);
   assert.equal(wallet.balanceBaseUnits, 10001n * RUSD - 100n * RUSD);
-  assert.equal(wallet.canClaim, false);
+  assert.equal(wallet.topUpDue, false);
 });
