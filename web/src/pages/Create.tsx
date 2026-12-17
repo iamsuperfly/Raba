@@ -93,21 +93,17 @@ export default function Create() {
 
   return (
     <main className="ledger-bg">
-      <div className="mx-auto grid max-w-[1240px] gap-10 px-4 py-12 lg:grid-cols-[1.5fr_1fr] lg:py-8">
+      <div className="mx-auto grid max-w-[1240px] gap-6 px-4 py-5 lg:grid-cols-[1.5fr_1fr] lg:py-5">
         <div>
-          <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Create a group</p>
-          <h1 className="mt-3 font-display text-5xl font-black uppercase tracking-tight text-pine-ink sm:text-6xl">
+          <p className="text-[12px] font-bold uppercase tracking-[0.22em] text-pine">Create a group</p>
+          <h1 className="mt-1 font-display text-3xl font-black uppercase tracking-tight text-pine-ink sm:text-4xl">
             Who gets paid, <span className="italic text-pine">and when?</span>
           </h1>
-          <p className="mt-4 max-w-xl text-lg leading-relaxed text-pine-ink/75">
-            One to 100 people. Each payday pays every person their amount, once, in the order you
-            list them. Get a test wallet in one click, or connect an existing
-            wallet. Either is refilled automatically to 10001 test {ASSET}{" "}
-            once a day. Create the group with wallet approval, then put
-            money in from your wallet balance.
+          <p className="mt-2 max-w-xl text-[15px] leading-snug text-pine-ink/75">
+            Name the group, add people and amounts, pick how often payday comes. Test wallet refills to 10001 {ASSET} daily.
           </p>
 
-          <div className="mt-9 space-y-8">
+          <div className="mt-5 space-y-5">
             <Field label="Group name" hint="Shown on the group page and every receipt.">
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Studio crew" />
             </Field>
@@ -118,8 +114,8 @@ export default function Create() {
               </legend>
               <div className="mt-3 space-y-3">
                 {rows.map((r, i) => (
-                  <div key={i} className="rise card-lift rounded-none border border-pine-ink bg-cream-3 p-4">
-                    <div className="mb-3 flex items-center justify-between">
+                  <div key={i} className="rise card-lift rounded-none border border-pine-ink bg-cream-3 p-3">
+                    <div className="mb-2 flex items-center justify-between">
                       <span className="font-mono text-xs font-bold uppercase tracking-wider text-pine">
                         Person {i + 1}
                       </span>
@@ -199,7 +195,7 @@ export default function Create() {
 
         <aside className="lg:sticky lg:top-28 lg:self-start">
           <div
-            className="relative lg:h-[640px]"
+            className="relative lg:h-[560px]"
             onMouseEnter={() => setCardPaused(true)}
             onMouseLeave={() => setCardPaused(false)}
             onFocus={() => setCardPaused(true)}
@@ -219,7 +215,7 @@ export default function Create() {
             </div>
             <div
               aria-hidden={card !== "preview"}
-              className={`dark-ledger card-lift rounded-none bg-pine p-6 text-cream shadow-[8px_8px_0_#02120b] transition-all duration-700 ease-in-out sm:p-7 lg:absolute lg:inset-0 lg:overflow-y-auto ${
+              className={`dark-ledger card-lift rounded-none bg-pine p-5 text-cream shadow-[8px_8px_0_#02120b] transition-all duration-700 ease-in-out sm:p-6 lg:absolute lg:inset-0 lg:overflow-y-auto ${
                 card === "preview"
                   ? "lg:rotate-y-0 lg:opacity-100"
                   : "lg:pointer-events-none lg:[transform:rotateY(-90deg)] lg:opacity-0"
