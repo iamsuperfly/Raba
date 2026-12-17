@@ -68,6 +68,7 @@ export function groupJson(view: GroupView) {
     unpaidStartedPeriods: view.unpaidStartedPeriods,
     totalHeldBaseUnits: view.totalHeldBaseUnits.toString(),
     totalHeldRUSD: formatRusd(view.totalHeldBaseUnits),
+    oldestHeldAt: view.oldestHeldAt ?? null,
     owedBaseUnits: view.owedBaseUnits.toString(),
     owedRUSD: formatRusd(view.owedBaseUnits),
     freeBaseUnits: view.freeBaseUnits.toString(),

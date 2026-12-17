@@ -416,7 +416,7 @@ export default function MyGroups() {
               </div>
               <div className="text-sm">
                 <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Next payday</span>
-                <Countdown targetIso={group.nextPaydayAt} />
+                <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} />
               </div>
               <div className="text-sm">
                 <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Balance</span>

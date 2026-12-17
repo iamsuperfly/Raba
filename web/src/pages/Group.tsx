@@ -3,12 +3,11 @@ import { api, type Group as GroupT, type Payslip } from "../api";
 import {
   Countdown, Field, GhostButton, GroupFacts, Notice, PayslipPeriods, PrimaryButton, Stamp, go, inputCls,
 } from "../components/ui";
-import { ASSET, countdownParts, dateTime, parseRUSD, periodLabel, rusd, shortAddress, useNow } from "../lib";
+import { ASSET, dateTime, parseRUSD, periodLabel, rusd, shortAddress } from "../lib";
 import { useWallet } from "../wallet";
 
 export default function GroupPage({ id }: { id: string }) {
   const wallet = useWallet();
-  const now = useNow(500);
   const [group, setGroup] = React.useState<GroupT | null>(null);
   const [payslips, setPayslips] = React.useState<Payslip[]>([]);
   const [message, setMessage] = React.useState<{ kind: "good" | "plain"; text: string } | null>(null);
@@ -34,7 +33,7 @@ export default function GroupPage({ id }: { id: string }) {
     load().catch(() => setMessage({ kind: "plain", text: "This group could not be loaded." }));
     const timer = setInterval(
       () => void load().catch(() => undefined),
-      group?.name === "Demo crew" ? 2_000 : 10_000,
+      group?.name === "Demo crew" || (group?.periodSeconds ?? 99) <= 10 ? 1_000 : 10_000,
     );
     return () => clearInterval(timer);
     // Poll faster only for the 5 second demo group.
@@ -66,7 +65,9 @@ export default function GroupPage({ id }: { id: string }) {
 
   const actor = wallet.address ?? "";
   const isEmployer = !!wallet.address && wallet.address === group.employerAddress;
-  const due = countdownParts(group.nextPaydayAt, now).due && group.status === "open";
+  // Due means a started payday is unpaid. The countdown ticks
+  // toward the next boundary and never sticks on due.
+  const due = group.owedPeriods > 0 && group.status === "open";
   const mySlips = wallet.address ? payslips.filter((s) => s.address === wallet.address) : [];
   const shownSlips = slipTab === "mine" ? mySlips : payslips;
 
@@ -82,8 +83,8 @@ export default function GroupPage({ id }: { id: string }) {
 
   return (
     <main>
-      <section className="mx-auto max-w-[1240px] px-4 pt-4">
-        <div className="border-2 border-pine-ink bg-pine px-5 py-7 text-cream shadow-[8px_8px_0_#02120b] sm:px-7">
+      <section className="mx-auto max-w-[1240px] px-3 pt-3 sm:px-4 sm:pt-4">
+        <div className="border-2 border-pine-ink bg-pine px-4 py-5 text-cream shadow-[6px_6px_0_#02120b] sm:px-7 sm:py-7 sm:shadow-[8px_8px_0_#02120b]">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
@@ -93,23 +94,23 @@ export default function GroupPage({ id }: { id: string }) {
                   {shortAddress(group.employerAddress)}
                 </span>
               </p>
-              <h1 className="mt-2 font-display text-5xl font-black uppercase leading-none tracking-tight sm:text-6xl">{group.name}</h1>
+              <h1 className="mt-1.5 font-display text-4xl font-black uppercase leading-none tracking-tight sm:mt-2 sm:text-6xl">{group.name}</h1>
             </div>
             <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
           </div>
 
-          <div className="mt-8 grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-end">
+          <div className="mt-5 grid gap-5 sm:mt-8 sm:gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-end">
             <div>
               <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
-                {group.status === "closed" ? "Payday no longer runs" : due ? "Payday is due" : "Next payday in"}
+                {group.status === "closed" ? "Payday no longer runs" : due && group.autoRun ? "Paying now, next payday in" : due ? "Payday is due, next payday in" : "Next payday in"}
               </p>
               {group.status === "open" ? (
-                <Countdown targetIso={group.nextPaydayAt} big />
+                <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big />
               ) : (
                 <p className="font-display text-5xl font-black uppercase">Closed</p>
               )}
               <p className="mt-2 text-sm text-cream/75">
-                {group.status === "open" && <>Next payday: {dateTime(group.nextPaydayAt)}. </>}
+                {group.status === "open" && <>Next payday: {new Date(group.nextPaydayAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}. </>}
                 {group.lastPaydayAt && <>Last payday: {dateTime(group.lastPaydayAt)}. </>}
                 Auto-run {group.autoRun ? "on, pays itself" : "off, manual only"}.
                 {group.owedPeriods > 0 && <> {group.owedPeriods} period{group.owedPeriods === 1 ? "" : "s"} owed.</>}

@@ -87,6 +87,10 @@ export interface GroupView {
   startedPeriods: number;
   unpaidStartedPeriods: number;
   totalHeldBaseUnits: bigint;
+  // When the oldest held share was written, so the bootstrap can
+  // tell a payday mid-run (held for seconds) from held money stuck
+  // for minutes with delivery broken.
+  oldestHeldAt: number | undefined;
   owedBaseUnits: bigint;
   freeBaseUnits: bigint;
   runwayPeriods: bigint;
@@ -397,7 +401,8 @@ export class RabaService {
   // collected, bloating stored state until the hosted instance
   // died on every boot. Demo held money is test money owed to a
   // node that no longer exists after a restart, and the bootstrap
-  // reseeds a fresh demo when held reaches a full payday. User
+  // reseeds a fresh demo when a full payday of held money is stuck
+  // for minutes, never for held shares seconds old mid-payday. User
   // groups are never pruned.
   private pruneDemoHistory(group: Group): boolean {
     if (!this.isDemoGroup(group)) return false;
@@ -564,6 +569,12 @@ export class RabaService {
       startedPeriods - group.processedPeriods,
     );
     const totalHeldBaseUnits = this.totalHeld(group.id);
+    const heldTimestamps = this.state.payslips
+      .filter((slip) => slip.groupId === group.id && slip.status === "held")
+      .map((slip) => slip.timestamp);
+    const oldestHeldAt = heldTimestamps.length
+      ? Math.min(...heldTimestamps)
+      : undefined;
     const owedBaseUnits =
       BigInt(unpaidStartedPeriods) *
         (periodTotalBaseUnits + group.runnerTipBaseUnits) +
@@ -587,6 +598,7 @@ export class RabaService {
       startedPeriods,
       unpaidStartedPeriods,
       totalHeldBaseUnits,
+      oldestHeldAt,
       owedBaseUnits,
       freeBaseUnits,
       runwayPeriods,

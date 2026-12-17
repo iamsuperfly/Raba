@@ -131,10 +131,11 @@ How each field is derived from the service group:
   never below zero.
 - `runwayPaydays` is the service `runwayPeriods`: full paydays the free balance covers
   beyond money already owed, and zero once closed.
-- `nextPaydayAt` is the next unpaid period's due time, derived as `firstPaydayAt` plus
-  `processedPeriods` periods, so a due payday reads as due now. The service
-  `nextPaydayAt` is the following period boundary once a payday has started, and null once
-  closed, so it is not used directly. `lastPaydayAt` is the scheduled time of the last
+- `nextPaydayAt` is the service `nextPaydayAt`, the following period boundary, so the
+  countdown always ticks toward the next payday. Deriving it from `processedPeriods`
+  put it in the past whenever a group was behind and stuck the countdown on due; owed
+  periods carry the due state instead. It is null once closed, and then falls back to
+  `firstPaydayAt` plus `processedPeriods` periods. `lastPaydayAt` is the scheduled time of the last
   processed period, or null before the first run.
 - `scheduleLocked` is true exactly when the service refuses people changes: a started
   payday is unpaid, or the group is closed. `scheduleLockReason` says which, in plain words.

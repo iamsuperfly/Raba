@@ -1,12 +1,11 @@
 import React from "react";
 import { api, type Group, type Payslip } from "../api";
 import { Countdown, GhostButton, Notice, PayslipCard, Stamp, go, orderPayslips } from "../components/ui";
-import { ASSET, countdownParts, periodLabel, rusd, shortAddress, useNow } from "../lib";
+import { ASSET, periodLabel, rusd, shortAddress } from "../lib";
 import { useWallet } from "../wallet";
 
 export default function Home() {
   const wallet = useWallet();
-  const now = useNow(500);
   const [group, setGroup] = React.useState<Group | null>(null);
   const [payslips, setPayslips] = React.useState<Payslip[]>([]);
   const [others, setOthers] = React.useState<Group[]>([]);
@@ -33,14 +32,21 @@ export default function Home() {
     const detail = await api.getGroup(first.id);
     setGroup(detail.group);
     setPayslips(detail.payslips);
-    setOthers(ranked.slice(1));
+    // More groups: real open groups only. Closed groups and demo
+    // reseeds are history, never a list of duplicates, and the list
+    // is capped so it cannot grow without end.
+    setOthers(
+      ranked
+        .filter((g) => g.id !== first.id && g.status === "open" && g.name !== "Demo crew")
+        .slice(0, 6),
+    );
   }, []);
 
   React.useEffect(() => {
     load().catch(() => setMessage({ kind: "plain", text: "The group could not be loaded. Reload the page to try again." }));
     // Poll so an automatic payday appears on its own when the
     // countdown lands, payslips included, with no reload.
-    const timer = setInterval(() => void load().catch(() => undefined), 2_000);
+    const timer = setInterval(() => void load().catch(() => undefined), 1_000);
     return () => clearInterval(timer);
   }, [load]);
 
@@ -71,27 +77,29 @@ export default function Home() {
 
   const lastPeriod = payslips.length ? Math.max(...payslips.map((s) => s.periodIndex)) : 0;
   const lastSlips = orderPayslips(payslips.filter((s) => s.periodIndex === lastPeriod && s.status !== "claimed"), group?.people.map((person) => person.id) ?? []);
-  const due = group ? countdownParts(group.nextPaydayAt, now).due && group.status === "open" : false;
+  // Due means a started payday is unpaid. The countdown itself
+  // always ticks toward the next boundary, so it never sticks.
+  const due = group ? group.owedPeriods > 0 && group.status === "open" : false;
 
   return (
     <main>
       <section>
-        <div className="mx-auto grid max-w-[1240px] gap-5 px-4 pb-10 pt-4 lg:grid-cols-[1fr_1.15fr] lg:gap-6">
-          <div className="box order-2 flex flex-col justify-center p-6 sm:p-8 lg:order-1">
+        <div className="mx-auto grid max-w-[1240px] gap-4 px-3 pb-8 pt-3 sm:px-4 sm:pb-10 sm:pt-4 lg:grid-cols-[1fr_1.15fr] lg:gap-6">
+          <div className="box order-2 flex flex-col justify-center p-5 sm:p-8 lg:order-1">
             <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">
               Scheduled payday · Fiber testnet · {ASSET}
             </p>
-            <h1 className="mt-4 font-display text-[46px] font-black uppercase uppercase leading-[0.98] tracking-tight text-pine-ink sm:text-[64px]">
+            <h1 className="mt-3 font-display text-[38px] font-black uppercase leading-[0.98] tracking-tight text-pine-ink sm:mt-4 sm:text-[64px]">
               Payday that
               <br />
               <span className="text-pine">runs itself.</span>
             </h1>
-            <p className="mt-5 max-w-md text-lg leading-relaxed text-pine-ink/75">
+            <p className="mt-3 max-w-md text-base leading-relaxed text-pine-ink/75 sm:mt-5 sm:text-lg">
               Put your group and their amounts in once. Fund it. Payday runs automatically when the
               countdown lands, everyone paid once, in order, with a payslip to prove it. Anyone can
               also run it manually and earn the runner tip.
             </p>
-            <div className="mt-7 flex flex-wrap gap-3">
+            <div className="mt-5 flex flex-wrap gap-2.5 sm:mt-7 sm:gap-3">
               {wallet.address ? (
                 <button
                   onClick={() => go("/my-groups")}
@@ -129,7 +137,7 @@ export default function Home() {
                 (JoyID, MetaMask or SubWallet).
               </p>
             )}
-            <dl className="mt-10 grid grid-cols-3 gap-px border-2 border-pine-ink bg-pine-ink">
+            <dl className="mt-6 grid grid-cols-3 gap-px border-2 border-pine-ink bg-pine-ink sm:mt-10">
               {[
                 ["1 to 100", "people per group"],
                 ["5 sec", "demo payday"],
@@ -144,7 +152,7 @@ export default function Home() {
             </dl>
           </div>
 
-          <div className="card-lift relative order-1 overflow-hidden border-2 border-pine-ink bg-pine p-5 text-cream shadow-[8px_8px_0_#02120b] sm:p-7 lg:order-2">
+          <div className="card-lift relative order-1 overflow-hidden border-2 border-pine-ink bg-pine p-4 text-cream shadow-[6px_6px_0_#02120b] sm:p-7 sm:shadow-[8px_8px_0_#02120b] lg:order-2">
             {!group ? (
               <p className="py-20 text-center font-mono text-sm text-cream/70">Loading the live group...</p>
             ) : (
@@ -155,21 +163,28 @@ export default function Home() {
                       <span className="live-dot inline-block h-2 w-2 rounded-none bg-cream" />
                       Live group · {periodLabel(group.periodSeconds)}
                     </p>
-                    <h2 className="mt-2 font-display text-4xl font-black uppercase leading-none sm:text-5xl">{group.name}</h2>
+                    <h2 className="mt-1.5 font-display text-3xl font-black uppercase leading-none sm:mt-2 sm:text-5xl">{group.name}</h2>
                   </div>
                   <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
                 </div>
 
-                <div className="mt-7 flex flex-wrap items-end justify-between gap-4 border-y border-cream/20 py-5">
+                <div className="mt-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-y border-cream/20 py-3.5 sm:mt-7 sm:py-5">
                   <div>
                     <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
-                      {due ? "Payday is due" : "Next payday in"}
+                      {due && group.autoRun
+                        ? "Paying now, next payday in"
+                        : due
+                          ? "Payday is due, next payday in"
+                          : "Next payday in"}
                     </p>
-                    <Countdown targetIso={group.nextPaydayAt} big />
+                    <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big />
+                    <p className="mt-1 text-[13px] font-semibold text-cream/75">
+                      Next payday {new Date(group.nextPaydayAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                    </p>
                   </div>
                   <div className="text-left sm:text-right">
                     <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Free balance covers</p>
-                    <p className="font-display text-4xl font-black uppercase leading-none">
+                    <p className="font-display text-3xl font-black uppercase leading-none sm:text-4xl">
                       {group.runwayPaydays.toLocaleString()} <span className="text-xl font-bold">paydays</span>
                     </p>
                     <p className="mt-1 font-mono text-sm text-cream/75">
@@ -184,8 +199,8 @@ export default function Home() {
 
                 <ul className="divide-y divide-cream/15">
                   {group.people.filter((p) => p.active).map((p) => (
-                    <li key={p.id} className="flex items-baseline gap-3 py-3">
-                      <span className="min-w-0 flex-1 truncate font-display text-lg font-bold">{p.name}</span>
+                    <li key={p.id} className="flex items-baseline gap-3 py-2 sm:py-3">
+                      <span className="min-w-0 flex-1 truncate font-display text-base font-bold sm:text-lg">{p.name}</span>
                       <span className="hidden font-mono text-[11px] text-cream/55 sm:inline" title={p.address}>
                         {shortAddress(p.address)}
                       </span>
@@ -201,11 +216,11 @@ export default function Home() {
                   ))}
                 </ul>
 
-                <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="mt-3.5 flex flex-col gap-2.5 sm:mt-5 sm:flex-row sm:items-center sm:gap-3">
                   <button
                     onClick={run}
                     disabled={running || !due}
-                    className="press shrink-0 whitespace-nowrap rounded-none bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-60"
+                    className="press shrink-0 whitespace-nowrap rounded-none bg-cream px-6 py-2.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-60 sm:px-8 sm:py-3.5"
                   >
                     {running ? "Running payday..." : due ? "Run payday" : "Not due yet"}
                   </button>
@@ -235,7 +250,7 @@ export default function Home() {
       </section>
 
       {lastSlips.length > 0 && (
-        <section className="mx-auto max-w-[1240px] px-4 pb-10">
+        <section className="mx-auto max-w-[1240px] px-3 pb-8 sm:px-4 sm:pb-10">
           <div className="box flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <h2 className="text-[15px] font-extrabold uppercase tracking-[0.04em] text-pine-ink">
               Last payday #{lastPeriod}, payslip by payslip
@@ -248,7 +263,7 @@ export default function Home() {
               Check every cent on the proof page
             </button>
           </div>
-          <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid gap-4 sm:mt-5 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
             {lastSlips.map((s, i) => (
               <PayslipCard key={s.id} slip={s} animate={justRan} index={i} />
             ))}
@@ -256,8 +271,8 @@ export default function Home() {
         </section>
       )}
 
-      <section className="mx-auto max-w-[1240px] px-4 pb-10">
-        <div className="stagger grid gap-5 md:grid-cols-3">
+      <section className="mx-auto max-w-[1240px] px-3 pb-8 sm:px-4 sm:pb-10">
+        <div className="stagger grid gap-4 sm:gap-5 md:grid-cols-3">
           {[
             ["1. Set the group", "Names, wallet addresses or node identities, amounts, and how often payday lands. Two minutes or two weeks, your call."],
             ["2. Fund it once", "Money owed for the next payday is set aside. Held shares stay safe. Only the free balance can come back out."],
@@ -272,13 +287,13 @@ export default function Home() {
       </section>
 
       {others.length > 0 && (
-        <section className="mx-auto max-w-[1240px] px-4 pb-10">
+        <section className="mx-auto max-w-[1240px] px-3 pb-8 sm:px-4 sm:pb-10">
           <div className="box">
             <h2 className="box-head text-pine-ink">More groups</h2>
             <ul className="divide-y divide-pine-ink/15">
             {others.map((g) => (
               <li key={g.id}>
-                <button onClick={() => go(`/group/${g.id}`)} className="group-row flex w-full flex-wrap items-baseline gap-x-4 gap-y-1 rounded-none px-2 py-4 text-left">
+                <button onClick={() => go(`/group/${g.id}`)} className="group-row flex w-full flex-wrap items-baseline gap-x-4 gap-y-1 rounded-none px-2 py-3 text-left sm:py-4">
                   <span className="font-display text-xl font-bold text-pine-ink">{g.name}</span>
                   <span className="text-sm text-pine-ink/60">
                     {g.people.filter((p) => p.active).length} people · {periodLabel(g.periodSeconds)}

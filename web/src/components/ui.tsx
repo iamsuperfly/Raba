@@ -1,6 +1,6 @@
 import React from "react";
 import { api, type Group, type Payslip } from "../api";
-import { ASSET, ASSET_NOTE, countdownParts, dateTime, periodLabel, rusd, shortAddress, useNow } from "../lib";
+import { ASSET, ASSET_NOTE, countdownParts, dateTime, nextBoundaryMs, periodLabel, rusd, shortAddress, useNow } from "../lib";
 import { useWallet } from "../wallet";
 
 export const go = (path: string) => {
@@ -121,19 +121,18 @@ export function Header({ route }: { route: string }) {
         : route.startsWith(p.split("/").slice(0, 2).join("/"));
   return (
     <>
-      <div className="mx-auto w-full max-w-[1240px] px-4">
-        <header className="flex items-center justify-between gap-3 bg-pine-ink px-4 py-2.5 text-cream">
-          <button onClick={() => go("/")} className="logo-link flex min-w-0 items-center gap-2.5 text-left" aria-label="Raba home">
-            <img src="/raba-logo.svg" alt="" className="logo-mark block h-8 w-8 shrink-0" />
+      <div className="mx-auto w-full max-w-[1240px] px-2 sm:px-4">
+        <header className="flex items-center justify-between gap-2 bg-pine-ink px-2.5 py-2 text-cream sm:gap-3 sm:px-4 sm:py-2.5">
+          <button onClick={() => go("/")} className="logo-link flex shrink-0 items-center gap-2 text-left sm:gap-2.5" aria-label="Raba home">
+            <img src="/raba-logo.svg" alt="" className="logo-mark block h-7 w-7 shrink-0 sm:h-8 sm:w-8" />
             <span className="min-w-0">
-              <span className="block text-[20px] font-extrabold leading-none tracking-[0.04em]">RABA</span>
-              <span className="mt-1 block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.08em] text-cream/60 sm:text-[11px]">
-                <span className="sm:hidden">Payday on Fiber</span>
-                <span className="hidden sm:inline">Scheduled payday on Fiber</span>
+              <span className="block text-[19px] font-extrabold leading-none tracking-[0.04em] sm:text-[20px]">RABA</span>
+              <span className="mt-1 hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-cream/60 sm:block">
+                Scheduled payday on Fiber
               </span>
             </span>
           </button>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             {wallet.address ? (
               <>
                 <span className="hidden text-right sm:block">
@@ -148,7 +147,7 @@ export function Header({ route }: { route: string }) {
                 </span>
                 <button
                   onClick={wallet.disconnect}
-                  className="press whitespace-nowrap border border-pine bg-pine px-3.5 py-2 text-sm font-bold text-cream hover:bg-pine-deep sm:px-4"
+                  className="press whitespace-nowrap border border-pine bg-pine px-2.5 py-1.5 text-[13px] font-bold text-cream hover:bg-pine-deep sm:px-4 sm:py-2 sm:text-sm"
                 >
                   Disconnect
                 </button>
@@ -157,13 +156,14 @@ export function Header({ route }: { route: string }) {
               <>
                 <button
                   onClick={() => void wallet.getTestWallet()}
-                  className="press whitespace-nowrap border border-pine bg-pine px-3.5 py-2 text-sm font-bold text-cream hover:bg-pine-deep sm:px-4"
+                  className="press whitespace-nowrap border border-pine bg-pine px-2.5 py-1.5 text-[13px] font-bold text-cream hover:bg-pine-deep sm:px-4 sm:py-2 sm:text-sm"
                 >
-                  {wallet.hasTestWallet ? "Open test wallet" : "Get test wallet"}
+                  <span className="sm:hidden">{wallet.hasTestWallet ? "Test wallet" : "Get wallet"}</span>
+                  <span className="hidden sm:inline">{wallet.hasTestWallet ? "Open test wallet" : "Get test wallet"}</span>
                 </button>
                 <button
                   onClick={wallet.connect}
-                  className="press whitespace-nowrap border border-cream/40 px-3 py-2 text-sm font-bold text-cream hover:bg-pine-deep sm:px-3.5"
+                  className="press whitespace-nowrap border border-cream/40 px-2.5 py-1.5 text-[13px] font-bold text-cream hover:bg-pine-deep sm:px-3.5 sm:py-2 sm:text-sm"
                 >
                   <span className="sm:hidden">Connect</span>
                   <span className="hidden sm:inline">Connect existing wallet</span>
@@ -248,14 +248,26 @@ export function Stamp({ children, tone = "pine", animate = false, delayMs = 0 }:
   );
 }
 
-export function Countdown({ targetIso, big = false }: { targetIso: string; big?: boolean }) {
+export function Countdown({
+  targetIso,
+  periodSeconds,
+  big = false,
+}: {
+  targetIso: string;
+  periodSeconds?: number;
+  big?: boolean;
+}) {
   const now = useNow(250);
-  const c = countdownParts(targetIso, now);
-  const size = big ? "text-[44px] leading-none sm:text-7xl" : "text-2xl";
+  // Roll a past target forward by whole periods: the countdown
+  // always ticks toward the next payday, never sticks on due while
+  // a payday is being paid or the next poll is still in flight.
+  const target = new Date(nextBoundaryMs(targetIso, periodSeconds, now)).toISOString();
+  const c = countdownParts(target, now);
+  const size = big ? "text-[38px] leading-none sm:text-7xl" : "text-2xl";
   if (c.due)
     return (
       <span className={`due-pulse font-mono font-bold tabular-nums ${size}`} role="timer" aria-label="Payday is due now">
-        Due now
+        Paying now
       </span>
     );
   return (
@@ -278,7 +290,7 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
   return (
     <article
       style={{ animationDelay: `${delayMs}ms` }}
-      className="payslip-in card-lift relative overflow-hidden border-2 border-pine-ink bg-white p-4"
+      className="payslip-in card-lift relative overflow-hidden border-2 border-pine-ink bg-white p-3.5 sm:p-4"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -583,7 +595,7 @@ export function GroupFacts({ group }: { group: Group }) {
   return (
     <dl className="grid grid-cols-2 gap-px overflow-hidden border-2 border-pine-ink bg-pine-ink shadow-[6px_6px_0_#02120b] sm:grid-cols-3">
       {facts.map(([k, v]) => (
-        <div key={k} className="bg-white px-4 py-3.5">
+        <div key={k} className="bg-white px-3 py-2.5 sm:px-4 sm:py-3.5">
           <dt className="text-[11px] font-bold uppercase tracking-wider text-pine/70">{k}</dt>
           <dd className="mt-1 font-mono text-[15px] font-bold text-pine-ink">{v}</dd>
         </div>

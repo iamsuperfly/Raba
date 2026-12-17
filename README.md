@@ -202,21 +202,22 @@ already answers:
    low, 10,000 CKB per node. If the payer holds less than one
    channel of TUSD, it mints Test Dollar to itself, following the
    Nervos create-token xUDT setup. Test money supply is unlimited.
-4. Connects the two nodes and opens a 1,000,000 TUSD channel from
+4. Connects the two nodes and opens a 10,000 TUSD channel from
    payer to receiver when the demo group needs more cover than the
    channel holds, then waits for ChannelReady.
 5. Keeps the demo crew group funded through the service API: four
    people at 1.20, 0.95, 0.80 and 0.55, a 0.05 runner tip, a
-   5 second period, funded for 200,001 paydays (710,003.55, about
-   11.5 days), which the 1,000,000 TUSD channel can always pay. At
-   3.55 every 5 seconds the demo burns about 61,344 TUSD a day, so
-   the group and channel are sized in days. Every person pays to
-   the demo crew node, so keysend settles for real, in parallel so
-   a payday lands inside its 5 seconds. The bootstrap rechecks
-   every minute as a safety net: it tops the group back up to
-   200,000 paydays of runway long before it runs low, opening a
-   fresh channel first when the old one cannot cover the top-up,
-   and it closes and reseeds a stale group. Demo history is kept
+   5 second period, funded for 1,001 paydays (3,553.55), which the
+   10,000 TUSD channel can always pay. Every person pays to the
+   demo crew node, so keysend settles for real, in parallel so a
+   payday lands inside its 5 seconds. The bootstrap rechecks every
+   minute and stays ready through a routine recheck, so auto-run
+   never pauses for it; only a real node or channel failure drops
+   health back to bootstrapping. On each recheck: it tops the group back up to 1,000 paydays of runway
+   before it drops below 800, opening a fresh channel first when
+   the old one cannot cover the top-up, and it closes and reseeds a
+   stale group, or an old demo group found holding far more than
+   the target, so the demo balance always reads sane. Demo history is kept
    bounded: the last 50 payslips and 10 runs in full, older demo
    paydays totalled into single ledger lines so proof totals still
    add up, and the UI shows the last 5 demo paydays only. User

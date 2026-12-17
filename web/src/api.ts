@@ -406,8 +406,12 @@ const personAddress = (p: ServicePerson): string =>
   started periods total, so held is the service total held (held shares plus
   any held runner tip) and free is derived by the identity. Free can be
   negative when a started payday is not funded yet, which is the shortfall.
-  The next payday shown is the next unpaid period's due time, derived from
-  the first payday and the processed count, so a due payday reads as due.
+  The next payday shown is the service nextPaydayAt, the following
+  period boundary, so the countdown ticks toward the next payday
+  even while one is due or being paid. Deriving it from the
+  processed count put it in the past whenever the group was behind,
+  which stuck the countdown on due. Owed periods carry the due
+  state separately.
   The last payday is the scheduled time of the last processed period. The
   people list locks exactly when the service refuses people changes: a
   started payday is unpaid, or the group is closed. Runway is the service
@@ -437,7 +441,7 @@ function mapGroup(g: ServiceGroup, payslips: ServicePayslip[] = []): Group {
     pendingEmployerAddress: g.pendingEmployer,
     status: g.closed ? "closed" : "open",
     periodSeconds: g.periodSeconds,
-    nextPaydayAt: iso(g.firstPaydayAt + g.processedPeriods * periodMs),
+    nextPaydayAt: iso(g.nextPaydayAt ?? g.firstPaydayAt + g.processedPeriods * periodMs),
     lastPaydayAt:
       g.processedPeriods > 0
         ? iso(g.firstPaydayAt + (g.processedPeriods - 1) * periodMs)
@@ -1423,7 +1427,7 @@ function seedDemo(): DemoGroup[] {
     runnerAddress: runner,
   }));
   const ledger: LedgerEntry[] = [
-    { id: "led-fund", at: new Date(now - 10 * 60_000).toISOString(), kind: "fund", amountCents: 71000355, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer funded the group" },
+    { id: "led-fund", at: new Date(now - 10 * 60_000).toISOString(), kind: "fund", amountCents: 355355, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer funded the group" },
     ...payslips.map((s, i) => ({
       id: `led-pay-${i}`,
       at: lastAt,
@@ -1448,7 +1452,7 @@ function seedDemo(): DemoGroup[] {
     nextPaydayAt: new Date(now + 5_000).toISOString(),
     lastPaydayAt: lastAt,
     runnerTipCents: 5,
-    balanceCents: 71000355,
+    balanceCents: 355355,
     owedCents: 0,
     heldCents: 0,
     freeCents: 0,
@@ -1463,7 +1467,7 @@ function seedDemo(): DemoGroup[] {
     people,
     payslips,
     ledger,
-    fundedCents: 71000355,
+    fundedCents: 355355,
     withdrawnCents: 0,
     paidCents: 295,
     tipPaidCents: 5,

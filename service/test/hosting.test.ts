@@ -167,7 +167,7 @@ test("UDT balance sums little endian u128 cell data", () => {
   );
 });
 
-test("demo seed pays every person to the receiver node, days of 5 second paydays funded", () => {
+test("demo seed pays every person to the receiver node, about 1000 paydays funded", () => {
   const payload = host.demoGroupPayload({
     employerAddress: "cktemployer",
     receiverPubkey: "02receiver",
@@ -184,7 +184,8 @@ test("demo seed pays every person to the receiver node, days of 5 second paydays
       (p: { payeeNodePubkey: string }) => p.payeeNodePubkey === "02receiver",
     ),
   );
-  assert.equal(host.DEMO.fundRUSD, "710003.55");
+  assert.equal(host.DEMO.fundRUSD, "3553.55");
+  assert.equal(host.DEMO.targetRunwayPaydays, 1000);
   assert.equal(
     host.DEMO.fundBaseUnits,
     BigInt(host.DEMO.fundPaydays) * host.DEMO.perPaydayBaseUnits,
@@ -204,10 +205,10 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
     employer,
     closed: false,
     createdAt: 1000,
-    runwayPeriods: "200000",
+    runwayPeriods: "1000",
     unpaidStartedPeriods: 1,
     periodSeconds: 5,
-    balanceBaseUnits: "71000355000000",
+    balanceBaseUnits: "355355000000",
     ...over,
   });
 
@@ -229,20 +230,49 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
   // Healthy runway: no funding, cover is the balance itself.
   const healthy = host.planDemoRunway([group({})], employer);
   assert.equal(healthy.action, "none");
-  assert.equal(healthy.requiredChannelLocalBaseUnits, 71_000_355_000_000n);
+  assert.equal(healthy.requiredChannelLocalBaseUnits, 355_355_000_000n);
 
   // Runway below the floor: top up back to the target, cover grows.
   const low = host.planDemoRunway(
-    [group({ runwayPeriods: "99999", balanceBaseUnits: "35500000000000" })],
+    [group({ runwayPeriods: "799", balanceBaseUnits: "284000000000" })],
     employer,
   );
   assert.equal(low.action, "topup");
-  assert.equal(low.topUpBaseUnits, 100001n * host.DEMO.perPaydayBaseUnits);
+  assert.equal(low.topUpBaseUnits, 201n * host.DEMO.perPaydayBaseUnits);
   assert.equal(
     low.requiredChannelLocalBaseUnits,
-    35_500_000_000_000n + 100001n * host.DEMO.perPaydayBaseUnits,
+    284_000_000_000n + 201n * host.DEMO.perPaydayBaseUnits,
   );
-  assert.equal(host.formatBaseUnits(low.topUpBaseUnits), "355003.55");
+  assert.equal(host.formatBaseUnits(low.topUpBaseUnits), "713.55");
+
+  // An old huge seed, runway or balance far above target, reseeds
+  // fresh at the sane size instead of showing six figures.
+  const absurd = host.planDemoRunway(
+    [group({ runwayPeriods: "199863", balanceBaseUnits: "70957700000000" })],
+    employer,
+  );
+  assert.equal(absurd.action, "reseed");
+  assert.equal(absurd.groupId, "g1");
+  assert.equal(
+    absurd.requiredChannelLocalBaseUnits,
+    host.DEMO.fundBaseUnits,
+  );
+  assert.equal(
+    host.planDemoRunway(
+      [group({ runwayPeriods: "900", balanceBaseUnits: "70957700000000" })],
+      employer,
+    ).action,
+    "reseed",
+    "huge balance reseeds even when owed periods eat the runway",
+  );
+  // A visitor group with a huge balance is never touched.
+  assert.equal(
+    host.planDemoRunway(
+      [group({ name: "Visitor crew", runwayPeriods: "199863", balanceBaseUnits: "70957700000000" })],
+      employer,
+    ).action,
+    "seed",
+  );
 
   // An old-shape demo group from before the 5 second period reseeds.
   assert.equal(
@@ -274,9 +304,24 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
     ).action,
     "reseed",
   );
+  // A full payday held and stuck for minutes: delivery is broken,
+  // reseed. The same held seconds old is a payday mid-run and must
+  // never reseed, or the recheck closes the demo on itself.
+  const heldGroup = (oldestHeldAt: unknown) =>
+    group({ totalHeldBaseUnits: "355000000", oldestHeldAt });
   assert.equal(
-    host.planDemoRunway([group({ totalHeldBaseUnits: "2800000000" })], employer).action,
+    host.planDemoRunway([heldGroup(1_000_000)], employer, undefined, 1_000_000 + 121_000).action,
     "reseed",
+  );
+  assert.equal(
+    host.planDemoRunway([heldGroup(1_000_000)], employer, undefined, 1_000_000 + 3_000).action,
+    "none",
+    "mid-payday held never reseeds",
+  );
+  assert.equal(
+    host.planDemoRunway([heldGroup(null)], employer, undefined, 9_999_999).action,
+    "none",
+    "held with no age known never reseeds on held alone",
   );
   assert.equal(
     host.planDemoRunway([group({ employer: "cktoldpayer" })], employer).action,
@@ -293,6 +338,34 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
   );
   assert.equal(mixed.action, "none");
   assert.equal(mixed.groupId, "new");
+});
+
+test("recheck keeps ready, downgrades only on real failure", () => {
+  // Routine recheck error while ready: stay ready, auto-run keeps
+  // paying the 5 second demo instead of owed periods piling up.
+  assert.equal(
+    host.recheckFailureAction({ wasReady: true, failures: 1, downgrade: false }),
+    "keep-ready",
+  );
+  assert.equal(
+    host.recheckFailureAction({ wasReady: true, failures: 2, downgrade: false }),
+    "keep-ready",
+  );
+  // Three failures in a row, or a marked node or channel failure,
+  // is real: downgrade at once.
+  assert.equal(
+    host.recheckFailureAction({ wasReady: true, failures: 3, downgrade: false }),
+    "bootstrapping",
+  );
+  assert.equal(
+    host.recheckFailureAction({ wasReady: true, failures: 1, downgrade: true }),
+    "bootstrapping",
+  );
+  // Never ready yet: a failure is bootstrapping, as before.
+  assert.equal(
+    host.recheckFailureAction({ wasReady: false, failures: 1, downgrade: false }),
+    "bootstrapping",
+  );
 });
 
 test("channel local total sums ready demo channels only", () => {

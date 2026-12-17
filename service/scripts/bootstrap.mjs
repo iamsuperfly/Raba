@@ -49,6 +49,7 @@ import {
   hexToBigInt,
   normalizeCkbKey,
   planDemoRunway,
+  recheckFailureAction,
   renderNodeConfig,
   udtBalanceFromCells,
 } from "./host-lib.mjs";
@@ -78,7 +79,14 @@ function log(message) {
   console.log(`[bootstrap] ${message}`);
 }
 
+// True once the demo has reached ready. A routine recheck must not
+// flip status back to bootstrapping: the service gates auto-run on
+// ready, so that paused the 5 second payday every minute and owed
+// periods piled up. Only a real node or channel failure downgrades.
+let bootstrapReady = false;
+
 function setStatus(state, detail) {
+  bootstrapReady = state === "ready";
   try {
     mkdirSync(dirname(statusFile), { recursive: true });
     const tmp = statusFile + ".tmp";
@@ -352,7 +360,9 @@ async function waitForNode(label, url, timeoutMs = 180_000) {
       await sleep(3000);
     }
   }
-  throw new Error(`${label} node did not answer RPC: ${lastError}`);
+  const error = new Error(`${label} node did not answer RPC: ${lastError}`);
+  error.downgrade = true;
+  throw error;
 }
 
 async function listGroups() {
@@ -434,16 +444,24 @@ async function ensureDemoGroup(payerAddress, receiverInfo, plan) {
         `Closing the empty demo group was refused: ${closed.body?.error ?? closed.status}.`,
       );
     }
-    log("Closed the empty demo group, seeding a fresh one.");
+    log("Closed the old demo group, seeding a fresh one.");
   }
   await seedDemoGroup(payerAddress, receiverInfo);
 }
 
-async function setupOnce(payerKey) {
-  setStatus(
-    "bootstrapping",
-    "Starting Fiber nodes. The demo channel and group are not ready yet.",
-  );
+async function setupOnce(payerKey, { recheck = false } = {}) {
+  if (recheck) {
+    // Already ready: stay ready through the routine recheck so
+    // auto-run keeps paying. Status only drops below if the
+    // channel cannot cover the group, or the recheck fails for
+    // real (see setupLoop).
+    log("Rechecking demo runway and channel, staying ready.");
+  } else {
+    setStatus(
+      "bootstrapping",
+      "Starting Fiber nodes. The demo channel and group are not ready yet.",
+    );
+  }
   const payerInfo = await waitForNode("Payer", payerRpc);
   const receiverInfo = await waitForNode("Receiver", receiverRpc);
   const payerAddress = ckbTestnetAddress(payerInfo.default_funding_lock_script);
@@ -475,7 +493,9 @@ async function setupOnce(payerKey) {
     const peers = (await fnnRpc(payerRpc, "list_peers")).peers ?? [];
     if (peers.some((peer) => peer.pubkey === receiverInfo.pubkey)) break;
     if (Date.now() >= peerDeadline) {
-      throw new Error("Receiver node did not connect as a peer in time.");
+      const error = new Error("Receiver node did not connect as a peer in time.");
+      error.downgrade = true;
+      throw error;
     }
     await sleep(2000);
   }
@@ -530,7 +550,9 @@ async function setupOnce(payerKey) {
       const local = demoChannelLocalTotal(current, receiverInfo.pubkey, asset.typeScript);
       if (local >= plan.requiredChannelLocalBaseUnits) break;
       if (Date.now() >= deadline) {
-        throw new Error("The demo channel did not cover the group in time.");
+        const error = new Error("The demo channel did not cover the group in time.");
+        error.downgrade = true;
+        throw error;
       }
       await sleep(10_000);
     }
@@ -552,21 +574,38 @@ async function setupOnce(payerKey) {
 }
 
 async function setupLoop(payerKey) {
+  let failures = 0;
   for (;;) {
     try {
-      await setupOnce(payerKey);
-      // Stay self-healing: recheck every minute. The demo group and
-      // channel are sized in days of 5 second paydays, so this loop
-      // is a safety net, not the refill path: runway is topped up
-      // long before it runs low, a drained channel gets a fresh one
-      // beside it, and a stale group is closed and reseeded, so
-      // judges never find a dead demo.
+      await setupOnce(payerKey, { recheck: bootstrapReady });
+      failures = 0;
+      // Stay self-healing: recheck every minute. The demo group is
+      // kept near 1,000 paydays of runway, so this loop is the
+      // refill path: runway is topped up before it runs low, a
+      // drained channel gets a fresh one beside it, and a stale or
+      // absurdly overfunded group is closed and reseeded, so judges
+      // never find a dead demo or a six figure demo balance.
       await sleep(60_000);
     } catch (error) {
-      setStatus(
-        "bootstrapping",
-        `Demo setup is retrying. Last step said: ${error.message}`,
-      );
+      failures += 1;
+      const action = recheckFailureAction({
+        wasReady: bootstrapReady,
+        failures,
+        downgrade: Boolean(error.downgrade),
+      });
+      if (action === "keep-ready") {
+        // Transient recheck error. Stay ready and keep paying; a
+        // real failure downgrades on its own mark or after three
+        // failed rechecks in a row.
+        log(
+          `Demo recheck failed (${failures} in a row), staying ready: ${error.message}`,
+        );
+      } else {
+        setStatus(
+          "bootstrapping",
+          `Demo setup is retrying. Last step said: ${error.message}`,
+        );
+      }
       await sleep(30_000);
     }
   }

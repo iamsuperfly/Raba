@@ -75,16 +75,17 @@ export const CKB_FAUCET_URL = "https://faucet-api.nervos.org/claim_events";
 
 // One payday for the seeded demo group: 1.20 + 0.95 + 0.80 + 0.55 in
 // people, plus a 0.05 runner tip, is 3.55. The demo period is
-// 5 seconds, so the demo burns 3.55 every 5 seconds, about 61,344
-// token units a day. Test money supply is unlimited, so the group
-// and the channel are sized in days, not minutes: the group is
-// seeded with 200,001 paydays (710,003.55, about 11.5 days) and the
-// channel is funded with 1,000,000, more than the group can ever
-// promise at once. The bootstrap tops the group back up before
-// runway runs low, opening a fresh channel first when the old one
-// cannot cover the top-up. A judge arriving late always finds a
-// live group, never an empty one, and payday is never held waiting
-// for a refill.
+// 5 seconds. The group is seeded sane, about 1,000 paydays of
+// runway (3,553.55 with the first payday owed), not hundreds of
+// thousands: a balance like 709,577 covering 199,863 paydays reads
+// as broken, however honest the maths. The bootstrap rechecks every
+// minute and tops the group back up to 1,000 paydays of runway
+// before it drops below 800, opening a fresh 10,000 channel first
+// when the old one cannot cover the top-up. A demo group found with
+// runway or balance far above target (an old huge seed) is closed
+// and reseeded fresh once; user groups are never touched. A judge
+// arriving late always finds a live group, never an empty one, and
+// payday is never held waiting for a refill.
 export const DEMO = {
   name: "Demo crew",
   people: [
@@ -96,19 +97,29 @@ export const DEMO = {
   runnerTipRUSD: "0.05",
   periodSeconds: 5,
   perPaydayBaseUnits: 355_000_000n, // 3.55 token units, people plus tip
-  fundPaydays: 200001,
-  fundRUSD: "710003.55",
-  fundBaseUnits: 71_000_355_000_000n, // 710003.55 token units
-  channelFundingBaseUnits: 100_000_000_000_000n, // 1000000 token units
+  fundPaydays: 1001,
+  fundRUSD: "3553.55",
+  fundBaseUnits: 355_355_000_000n, // 3553.55 token units
+  channelFundingBaseUnits: 1_000_000_000_000n, // 10000 token units
   // Runway the bootstrap keeps on the demo group, in paydays beyond
-  // money already owed. It tops up when runway drops below the
-  // floor, which is still about 5.8 days of paydays in hand.
-  targetRunwayPaydays: 200000,
-  topUpBelowRunwayPaydays: 100000,
+  // money already owed. It rechecks every minute and tops up when
+  // runway drops below the floor, still over an hour of paydays in
+  // hand at 5 seconds each, so payday never waits on a refill.
+  targetRunwayPaydays: 1000,
+  topUpBelowRunwayPaydays: 800,
+  // Runway or balance far above target means an old huge seed.
+  // Close it and reseed fresh at the sane size, once. Normal top-ups
+  // land exactly on target, so this never fires on a healthy demo.
+  maxRunwayPaydays: 1500,
   // More unpaid started periods than this with no runway left means
   // the group sat empty while periods piled up. Close it and seed a
   // fresh group instead of funding a backlog nobody will run.
   staleUnpaidPeriods: 3,
+  // Held money only means delivery is broken when a full payday of
+  // it has sat stuck this long. Mid-payday, held is normally a full
+  // payday for the seconds before payments land, and a recheck
+  // landing then must never close and reseed the demo.
+  staleHeldMs: 120_000,
   // A ready channel must still cover at least one full payday to
   // count as a demo channel at all.
   minChannelLocalBaseUnits: 355_000_000n, // 3.55 token units
@@ -226,7 +237,7 @@ export function ckbTestnetAddress(lockScript) {
 //   has direct internet, so no local forwarder is needed here.
 // - The demo asset (TUSD by default, cWBTC as fallback) is added to
 //   the UDT whitelist beside RUSD, with its cell dep.
-//   auto_accept_amount covers the 1,000,000 unit demo channel so
+//   auto_accept_amount covers the 10,000 unit demo channel so
 //   the receiver node accepts it on its own.
 export function renderNodeConfig({ name, rpcPort, p2pPort, ckbRpcUrl, asset }) {
   const demoAssetEntry = asset ?? {
@@ -402,10 +413,11 @@ function bigIntField(value) {
 // the group never promises more than the channel can pay:
 // - seed: no demo group, or the latest one is closed.
 // - reseed: runway is zero and unpaid periods piled up past the
-//   stale line. Close the empty group, seed a fresh one.
+//   stale line, or runway or balance is far above the sane target
+//   (an old huge seed). Close the old group, seed a fresh one.
 // - topup: runway below the floor. Fund back to the target runway.
 // - none: runway is healthy. Channel must still cover the balance.
-export function planDemoRunway(groups, employerAddress, receiverPubkey) {
+export function planDemoRunway(groups, employerAddress, receiverPubkey, now = Date.now()) {
   const demoGroups = (Array.isArray(groups) ? groups : [])
     .filter((group) => group.name === DEMO.name)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
@@ -420,9 +432,11 @@ export function planDemoRunway(groups, employerAddress, receiverPubkey) {
   }
   // Stale demo from an earlier boot: payer or receiver node changed
   // under persistent state, so people point at a node that no longer
-  // exists and every payday holds with no path. Reseed clean. Held
-  // reaching a full payday of people money means delivery is broken
-  // the same way, held shares never retry on their own.
+  // exists and every payday holds with no path. Reseed clean. A full
+  // payday of held people money stuck for minutes means delivery is
+  // broken the same way, held shares never retry on their own. Held
+  // seconds old is a payday mid-run and must never reseed: that
+  // loop closed the demo on its own recheck, repeatedly.
   const staleNode =
     latest.employer !== employerAddress ||
     latest.periodSeconds !== DEMO.periodSeconds ||
@@ -430,7 +444,13 @@ export function planDemoRunway(groups, employerAddress, receiverPubkey) {
       Array.isArray(latest.people) &&
       latest.people.some((person) => person.payeeNodePubkey !== receiverPubkey));
   const held = bigIntField(latest.totalHeldBaseUnits);
-  if (staleNode || held >= 350_000_000n) {
+  const oldestHeldAt = Number(latest.oldestHeldAt);
+  const heldStuck =
+    held >= 350_000_000n &&
+    Number.isFinite(oldestHeldAt) &&
+    oldestHeldAt > 0 &&
+    now - oldestHeldAt > DEMO.staleHeldMs;
+  if (staleNode || heldStuck) {
     return {
       action: "reseed",
       groupId: latest.id,
@@ -441,6 +461,17 @@ export function planDemoRunway(groups, employerAddress, receiverPubkey) {
   const runway = bigIntField(latest.runwayPeriods);
   const unpaid = Number(latest.unpaidStartedPeriods ?? 0);
   const balance = bigIntField(latest.balanceBaseUnits);
+  if (
+    runway > BigInt(DEMO.maxRunwayPaydays) ||
+    balance > DEMO.fundBaseUnits * 2n
+  ) {
+    return {
+      action: "reseed",
+      groupId: latest.id,
+      topUpBaseUnits: 0n,
+      requiredChannelLocalBaseUnits: DEMO.fundBaseUnits,
+    };
+  }
   if (runway === 0n && unpaid > DEMO.staleUnpaidPeriods) {
     return {
       action: "reseed",
@@ -465,6 +496,18 @@ export function planDemoRunway(groups, employerAddress, receiverPubkey) {
     topUpBaseUnits: 0n,
     requiredChannelLocalBaseUnits: balance,
   };
+}
+
+// Bootstrap status during the once-a-minute recheck. Once ready,
+// stay ready: the service gates auto-run on ready, so flipping to
+// bootstrapping for every routine recheck pauses the 5 second demo
+// payday each minute and owed periods pile up. Downgrade only on a
+// real failure: a node or channel failure marked downgrade, or
+// three rechecks failing in a row. A first transient error (one
+// slow RPC answer) keeps the demo paying.
+export function recheckFailureAction({ wasReady, failures, downgrade }) {
+  if (!wasReady || downgrade || failures >= 3) return "bootstrapping";
+  return "keep-ready";
 }
 
 // Sum a UDT balance from CKB get_cells objects. The amount is a

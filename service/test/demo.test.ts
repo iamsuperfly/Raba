@@ -40,7 +40,7 @@ async function seedDemo(service: RabaService) {
     firstPaydayAt: T0 + 5_000,
     runnerTipBaseUnits: 5_000_000n,
   });
-  await service.fund(view.group.id, "cktpayer", 71_000_355_000_000n);
+  await service.fund(view.group.id, "cktpayer", 355_355_000_000n);
   return view.group.id;
 }
 
@@ -144,4 +144,22 @@ test("closed demo groups are dropped on boot, user groups kept", async () => {
   const restarted = new RabaService({ rail: new FakeRail(), store, clock: () => T0 });
   assert.throws(() => restarted.getGroup(demoId));
   assert.equal(restarted.getGroup(mine.group.id).group.name, "Mine");
+});
+
+test("oldest held time is exposed so mid-payday held is not stale", async () => {
+  let now = T0;
+  const rail = new FakeRail();
+  rail.failNext = 10;
+  const service = new RabaService({
+    rail,
+    store: new MemoryStore(),
+    clock: () => now,
+  });
+  const id = await seedDemo(service);
+  assert.equal(service.getGroup(id).oldestHeldAt, undefined);
+  now += 5_000;
+  await service.autoRunDue();
+  const view = service.getGroup(id);
+  assert.ok(view.totalHeldBaseUnits >= 350_000_000n);
+  assert.equal(view.oldestHeldAt, T0 + 5_000);
 });

@@ -62,7 +62,9 @@ button:disabled { cursor: not-allowed; }
   margin: 16px 0 -0.13em;
 }
 @media (max-width: 767px) {
-  body { padding-bottom: 64px; }
+  /* Clear the fixed bottom nav, safe area included, so it never
+     covers the last card or footer line. */
+  body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
 }
 
 /* ---------- motion: one easing family, everything intentional ---------- */
