@@ -262,10 +262,10 @@ export function Countdown({
   waiting?: boolean;
 }) {
   const now = useNow(250);
-  const size = big ? "text-[38px] leading-none sm:text-7xl" : "text-2xl";
+  const size = big ? "text-[34px] leading-none sm:text-5xl" : "text-2xl";
   if (waiting && new Date(targetIso).getTime() <= now)
     return (
-      <span className={`due-pulse font-mono font-bold tabular-nums ${size}`} role="timer" aria-label="Payday is due now. Press Run payday.">
+      <span className={`due-pulse font-display font-black tracking-tight ${size}`} role="timer" aria-label="Payday is due now. Press Run payday.">
         Due now
       </span>
     );
@@ -277,7 +277,7 @@ export function Countdown({
   const c = countdownParts(target, now);
   if (c.due)
     return (
-      <span className={`due-pulse font-mono font-bold tabular-nums ${size}`} role="timer" aria-label="Payday is due now">
+      <span className={`due-pulse font-display font-black tracking-tight ${size}`} role="timer" aria-label="Payday is due now">
         Paying now
       </span>
     );

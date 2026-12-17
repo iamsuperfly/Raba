@@ -87,27 +87,25 @@ export default function Home() {
   return (
     <main>
       <section>
-        <div className="mx-auto grid max-w-[1240px] gap-4 px-3 pb-8 pt-3 sm:px-4 sm:pb-10 sm:pt-4 lg:grid-cols-[1fr_1.15fr] lg:gap-6">
-          <div className="box order-2 flex flex-col justify-center p-5 sm:p-8 lg:order-1">
-            <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">
+        <div className="mx-auto grid max-w-[1240px] gap-3 px-3 pb-6 pt-2 sm:px-4 sm:pb-8 sm:pt-3 lg:grid-cols-[0.92fr_1.08fr] lg:gap-4">
+          <div className="box order-2 flex flex-col justify-center p-4 sm:p-5 lg:order-1">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-pine">
               Scheduled payday · test version · {ASSET}
             </p>
-            <h1 className="mt-3 font-display text-[38px] font-black uppercase leading-[0.98] tracking-tight text-pine-ink sm:mt-4 sm:text-[64px]">
+            <h1 className="mt-2 font-display text-[32px] font-black uppercase leading-[0.98] tracking-tight text-pine-ink sm:text-[44px]">
               Payday that
               <br />
               <span className="text-pine">runs itself.</span>
             </h1>
-            <p className="mt-3 max-w-md text-base leading-relaxed text-pine-ink/75 sm:mt-5 sm:text-lg">
-              Put your group and their amounts in once. Put money in. Your group pays itself when the
-              countdown lands, everyone paid once, in order, with a receipt to prove it. The demo group
-              beside this has auto-pay off, so try it yourself: press Run payday when it is due and earn
-              the payday tip.
+            <p className="mt-2.5 max-w-md text-[15px] leading-snug text-pine-ink/75 sm:text-base">
+              Add your group and amounts once, put money in, and payday pays everyone once, in order,
+              with a receipt. Try the demo: press Run payday and earn the tip.
             </p>
-            <div className="mt-5 flex flex-wrap gap-2.5 sm:mt-7 sm:gap-3">
+            <div className="mt-4 flex flex-wrap gap-2">
               {wallet.address ? (
                 <button
                   onClick={() => go("/my-groups")}
-                  className="press rounded-none bg-pine px-6 py-3 text-[15px] font-bold text-cream shadow-[4px_4px_0_#02120b] hover:bg-pine-deep"
+                  className="press rounded-none bg-pine px-4 py-2.5 text-sm font-bold text-cream shadow-[4px_4px_0_#02120b] hover:bg-pine-deep"
                 >
                   My Groups
                 </button>
@@ -121,17 +119,16 @@ export default function Home() {
               )}
               <button
                 onClick={() => go("/create")}
-                className="press rounded-none border-2 border-pine-ink bg-white px-6 py-3 text-[15px] font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
+                className="press rounded-none border-2 border-pine-ink bg-white px-4 py-2.5 text-sm font-bold text-pine-ink shadow-[4px_4px_0_#02120b]"
               >
                 Create your group
               </button>
               <GhostButton onClick={() => go("/docs")}>How it works</GhostButton>
             </div>
             {!wallet.address && (
-              <p className="mt-3 max-w-md text-sm leading-relaxed text-pine-ink/65">
-                Test wallet: one click, made in this browser and stored in this
-                browser only, test money refilled automatically to 10001 test{" "}
-                {ASSET} once a day. Or{" "}
+              <p className="mt-2.5 max-w-md text-[13px] leading-snug text-pine-ink/65">
+                Test wallet: one click, this browser only, refilled to 10001 test{" "}
+                {ASSET} daily. Or{" "}
                 <button
                   onClick={wallet.connect}
                   className="font-bold text-pine underline decoration-pine/40 underline-offset-4"
@@ -141,24 +138,24 @@ export default function Home() {
                 (JoyID, MetaMask or SubWallet).
               </p>
             )}
-            <dl className="mt-6 grid grid-cols-3 gap-px border-2 border-pine-ink bg-pine-ink sm:mt-10">
+            <dl className="mt-4 grid grid-cols-3 gap-px border-2 border-pine-ink bg-pine-ink">
               {[
                 ["1 to 100", "people per group"],
                 ["2 min", "demo countdown, you press Run"],
                 ["Once", "never paid twice"],
               ].map(([v, k]) => (
-                <div key={k} className="bg-cream px-3 py-3">
+                <div key={k} className="bg-cream px-2.5 py-2">
                   <dt className="sr-only">{k}</dt>
-                  <dd className="font-display text-2xl font-black uppercase text-pine">{v}</dd>
-                  <dd className="text-[13px] text-pine-ink/65">{k}</dd>
+                  <dd className="font-display text-lg font-black sm:text-xl uppercase text-pine">{v}</dd>
+                  <dd className="text-[12px] leading-tight text-pine-ink/65">{k}</dd>
                 </div>
               ))}
             </dl>
           </div>
 
-          <div className="card-lift relative order-1 overflow-hidden border-2 border-pine-ink bg-pine p-4 text-cream shadow-[6px_6px_0_#02120b] sm:p-7 sm:shadow-[8px_8px_0_#02120b] lg:order-2">
+          <div className="card-lift relative order-1 overflow-hidden border-2 border-pine-ink bg-pine p-3.5 text-cream shadow-[5px_5px_0_#02120b] sm:p-5 lg:order-2">
             {!group ? (
-              <p className="py-20 text-center font-mono text-sm text-cream/70">Loading the live group...</p>
+              <p className="py-12 text-center font-mono text-sm text-cream/70">Loading the live group...</p>
             ) : (
               <div className="relative">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -167,12 +164,12 @@ export default function Home() {
                       <span className="live-dot inline-block h-2 w-2 rounded-none bg-cream" />
                       Live group · {periodLabel(group.periodSeconds)}
                     </p>
-                    <h2 className="mt-1.5 font-display text-3xl font-black uppercase leading-none sm:mt-2 sm:text-5xl">{group.name}</h2>
+                    <h2 className="mt-1 font-display text-[28px] font-black uppercase leading-none sm:text-4xl">{group.name}</h2>
                   </div>
                   <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-y border-cream/20 py-3.5 sm:mt-7 sm:py-5">
+                <div className="mt-3 grid gap-2 border-y border-cream/20 py-3 sm:grid-cols-2 sm:gap-4">
                   <div>
                     <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
                       {due && group.autoRun
@@ -188,10 +185,10 @@ export default function Home() {
                         : `Next payday ${new Date(group.nextPaydayAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`}
                     </p>
                   </div>
-                  <div className="text-left sm:text-right">
+                  <div className="text-left">
                     <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Money left covers</p>
-                    <p className="font-display text-3xl font-black uppercase leading-none sm:text-4xl">
-                      {group.runwayPaydays.toLocaleString()} <span className="text-xl font-bold">paydays</span>
+                    <p className="font-display text-[28px] font-black uppercase leading-none sm:text-[32px]">
+                      {group.runwayPaydays.toLocaleString()} <span className="text-base font-bold">paydays</span>
                     </p>
                     <p className="mt-1 font-mono text-sm text-cream/75">
                       {rusd(group.balanceCents)} {ASSET} in the group
@@ -205,8 +202,8 @@ export default function Home() {
 
                 <ul className="divide-y divide-cream/15">
                   {group.people.filter((p) => p.active).map((p) => (
-                    <li key={p.id} className="flex items-baseline gap-3 py-2 sm:py-3">
-                      <span className="min-w-0 flex-1 truncate font-display text-base font-bold sm:text-lg">{p.name}</span>
+                    <li key={p.id} className="flex items-baseline gap-3 py-1.5 sm:py-2">
+                      <span className="min-w-0 flex-1 truncate font-display text-[15px] font-bold sm:text-base">{p.name}</span>
                       <span className="hidden font-mono text-[11px] text-cream/55 sm:inline" title={p.address}>
                         {shortAddress(p.address)}
                       </span>
@@ -215,18 +212,18 @@ export default function Home() {
                           <span className="hidden sm:inline">{rusd(p.heldCents)} </span>waiting
                         </span>
                       )}
-                      <span className="ml-auto whitespace-nowrap font-mono text-lg font-bold tabular-nums">
+                      <span className="ml-auto whitespace-nowrap font-mono text-base font-bold tabular-nums">
                         {rusd(p.amountCents)} <span className="text-xs font-semibold text-cream/70">{ASSET}</span>
                       </span>
                     </li>
                   ))}
                 </ul>
 
-                <div className="mt-3.5 flex flex-col gap-2.5 sm:mt-5 sm:flex-row sm:items-center sm:gap-3">
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                   <button
                     onClick={run}
                     disabled={running || !due}
-                    className="press shrink-0 whitespace-nowrap rounded-none bg-cream px-6 py-2.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-60 sm:px-8 sm:py-3.5"
+                    className="press shrink-0 whitespace-nowrap rounded-none bg-cream px-5 py-2.5 text-[15px] font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-60 sm:px-6"
                   >
                     {running ? "Running payday..." : due ? "Run payday" : "Not due yet"}
                   </button>
@@ -234,7 +231,7 @@ export default function Home() {
                     {group.autoRun
                       ? "Auto-pay is on, payday pays itself. Anyone can also press Run payday for the tip"
                       : isDemo
-                        ? "Auto-pay off for the demo, try it yourself. When the countdown lands it waits for you. Press Run payday and earn the tip"
+                        ? "Auto-pay off for the demo. Press Run payday and earn the tip"
                         : "Auto-pay is off. Anyone can press Run payday for the tip"}{" "}
                     {rusd(group.runnerTipCents)} {ASSET}.
                     {!wallet.address && " No wallet needed to look around."}
