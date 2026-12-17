@@ -61,9 +61,10 @@ export function countdownParts(targetIso: string, now: number) {
 }
 
 // The next payday boundary strictly after now. A target in the past
-// (a payday is due or being paid, or the page poll has not landed
-// yet) rolls forward by whole periods, so a 5 second demo countdown
-// always ticks toward the next payday and never sticks on due.
+// (a payday is being paid, or the page poll has not landed yet)
+// rolls forward by whole periods, so an auto-pay countdown always
+// ticks toward the next payday and never sticks on due. A due
+// payday with auto-pay off waits instead, see Countdown.
 export function nextBoundaryMs(
   targetIso: string,
   periodSeconds: number | undefined,

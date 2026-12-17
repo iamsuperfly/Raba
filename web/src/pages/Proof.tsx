@@ -206,7 +206,7 @@ export default function ProofPage({ id }: { id: string }) {
           </div>
           {group.name === "Demo crew" && (
             <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
-              The demo pays every 5 seconds, so this page shows the latest payments. Older demo paydays are added together in the download and still counted in every check above.
+              The demo counts down 2 minutes and waits for someone to press Run payday, so this page shows the latest payments. Older demo paydays are added together in the download and still counted in every check above.
             </p>
           )}
           <div className="mt-5 overflow-x-auto rounded-none border border-pine-ink bg-cream-3">

@@ -12,7 +12,10 @@ import { emptyState, normalizeStateLabels, type State } from "./types.ts";
 export interface Store {
   load(): State;
   save(state: State): void;
-  flush(): Promise<void>;
+  // Best effort: resolves even when the write failed and a retry is
+  // queued, so a storage outage can never crash or hang the service.
+  // force makes one attempt now even inside a retry backoff window.
+  flush(force?: boolean): Promise<void>;
 }
 
 function stringify(value: unknown): string {
@@ -131,64 +134,112 @@ export function dataDirFromEnv(env: NodeJS.ProcessEnv = process.env): string {
 // The whole service state is one JSON row (id "main") in raba_state,
 // upserted on every save. Saves queue in order and keep only the
 // latest snapshot waiting, so a burst of saves becomes one write.
-// The HTTP layer flushes before answering a change, and the process
-// flushes on SIGTERM, so a redeploy does not erase groups, payslips,
-// refill records or the spent ledger. The service role key arrives
-// through the environment only and never enters the repo or logs.
+//
+// A failed write must never take the service down. On 17 Dec 2026 a
+// Supabase fetch died mid write (socket closed by the other side),
+// the rejection escaped unhandled, and the whole process exited.
+// Now every write attempt is caught: the latest state stays pending,
+// a retry runs with backoff, and flush resolves either way. Health
+// and reads never wait on this. The service role key arrives through
+// the environment only and never enters the repo or logs.
+export interface SupabaseStoreOptions {
+  // First retry delay after a failed write. Doubles each failure,
+  // capped at 30 seconds. Small values are for tests.
+  retryBaseMs?: number;
+  // One write attempt gives up after this long and retries later,
+  // instead of hanging a reply or a health check.
+  fetchTimeoutMs?: number;
+  log?: (message: string) => void;
+}
+
 export class SupabaseStore implements Store {
   private snapshot: State;
   private queue: Promise<void> = Promise.resolve();
   private pending: string | undefined;
   private pendingState: State | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryAt = 0;
+  private failures = 0;
   private writing = false;
 
   private url: string;
   private serviceRoleKey: string;
   private fetchImpl: typeof fetch;
+  private retryBaseMs: number;
+  private fetchTimeoutMs: number;
+  private log: (message: string) => void;
 
   private constructor(
     url: string,
     serviceRoleKey: string,
     initial: State,
     fetchImpl: typeof fetch = fetch,
+    options: SupabaseStoreOptions = {},
   ) {
     this.url = url;
     this.serviceRoleKey = serviceRoleKey;
     this.fetchImpl = fetchImpl;
     this.snapshot = initial;
+    this.retryBaseMs = options.retryBaseMs ?? 1_000;
+    this.fetchTimeoutMs = options.fetchTimeoutMs ?? 8_000;
+    this.log = options.log ?? ((message) => console.log(message));
   }
 
   static async create(
     url: string,
     serviceRoleKey: string,
     fetchImpl: typeof fetch = fetch,
+    options: SupabaseStoreOptions = {},
   ): Promise<SupabaseStore> {
     const base = url.replace(/\/$/, "");
-    const response = await fetchImpl(
-      `${base}/rest/v1/raba_state?id=eq.main&select=state`,
-      {
-        headers: {
-          apikey: serviceRoleKey,
-          authorization: `Bearer ${serviceRoleKey}`,
-        },
-      },
-    );
-    if (!response.ok) {
-      throw new Error(
-        `Persistent state could not be loaded from Supabase (HTTP ${response.status}).`,
-      );
+    const timeoutMs = options.fetchTimeoutMs ?? 8_000;
+    const log = options.log ?? ((message: string) => console.log(message));
+    // Loading must not start from an empty state when Supabase is
+    // briefly unreachable: saving that empty state would erase real
+    // groups. Retry a few times with a timeout, then fail the boot
+    // so the host restarts clean instead of running on wrong state.
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const response = await fetchImpl(
+          `${base}/rest/v1/raba_state?id=eq.main&select=state`,
+          {
+            headers: {
+              apikey: serviceRoleKey,
+              authorization: `Bearer ${serviceRoleKey}`,
+            },
+            signal: AbortSignal.timeout(timeoutMs),
+          },
+        );
+        if (!response.ok) {
+          throw new Error(
+            `Persistent state could not be loaded from Supabase (HTTP ${response.status}).`,
+          );
+        }
+        const rows = (await response.json()) as { state: unknown }[];
+        const initial =
+          rows.length > 0 ? parse<State>(JSON.stringify(rows[0]?.state)) : emptyState();
+        normalizeStateLabels(initial);
+        const store = new SupabaseStore(base, serviceRoleKey, initial, fetchImpl, options);
+        if (rows.length === 0) {
+          store.save(initial);
+          await store.flush(true);
+        }
+        return store;
+      } catch (error) {
+        lastError = error;
+        log(
+          `Saved state could not be loaded yet (try ${attempt + 1} of 3): ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 1_000 * (attempt + 1)));
+        }
+      }
     }
-    const rows = (await response.json()) as { state: unknown }[];
-    const initial =
-      rows.length > 0 ? parse<State>(JSON.stringify(rows[0]?.state)) : emptyState();
-    normalizeStateLabels(initial);
-    const store = new SupabaseStore(base, serviceRoleKey, initial, fetchImpl);
-    if (rows.length === 0) {
-      store.save(initial);
-      await store.flush();
-    }
-    return store;
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("Persistent state could not be loaded from Supabase.");
   }
 
   load(): State {
@@ -196,12 +247,13 @@ export class SupabaseStore implements Store {
   }
 
   save(state: State): void {
-    // Coalesce bursts: the demo saves several times per 5 second
-    // payday. Keep only the latest state reference and serialise
-    // once after a short quiet window, instead of stringifying and
-    // upserting the whole state on every save. flush() forces it.
+    // Coalesce bursts: keep only the latest state reference and
+    // serialise once after a short quiet window, instead of
+    // stringifying and upserting the whole state on every save.
+    // flush() forces it now, unless a retry backoff is running.
+    this.snapshot = state;
     this.pendingState = state;
-    if (this.timer) return;
+    if (this.timer || this.retryTimer) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.startDrain();
@@ -210,14 +262,29 @@ export class SupabaseStore implements Store {
   }
 
   private startDrain(): void {
+    if (this.writing) return;
     if (this.pendingState !== undefined) {
       this.pending = stringify(this.pendingState);
       this.pendingState = undefined;
     }
-    if (!this.writing && this.pending !== undefined) {
+    if (this.pending !== undefined) {
       this.writing = true;
+      // drain catches every failure itself, so this promise never
+      // rejects and can never crash the process unhandled.
       this.queue = this.drain();
     }
+  }
+
+  private scheduleRetry(): void {
+    if (this.retryTimer) return;
+    const delay = Math.min(this.retryBaseMs * 2 ** Math.min(this.failures - 1, 5), 30_000);
+    this.retryAt = Date.now() + delay;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      this.retryAt = 0;
+      this.startDrain();
+    }, delay);
+    this.retryTimer.unref?.();
   }
 
   private async drain(): Promise<void> {
@@ -229,42 +296,78 @@ export class SupabaseStore implements Store {
         }
         const text = this.pending as string;
         this.pending = undefined;
-        const response = await this.fetchImpl(
-          `${this.url}/rest/v1/raba_state`,
-          {
-            method: "POST",
-            headers: {
-              apikey: this.serviceRoleKey,
-              authorization: `Bearer ${this.serviceRoleKey}`,
-              "content-type": "application/json",
-              prefer: "resolution=merge-duplicates,return=minimal",
+        try {
+          const response = await this.fetchImpl(
+            `${this.url}/rest/v1/raba_state`,
+            {
+              method: "POST",
+              headers: {
+                apikey: this.serviceRoleKey,
+                authorization: `Bearer ${this.serviceRoleKey}`,
+                "content-type": "application/json",
+                prefer: "resolution=merge-duplicates,return=minimal",
+              },
+              body: JSON.stringify([
+                { id: "main", state: JSON.parse(text), updated_at: new Date().toISOString() },
+              ]),
+              signal: AbortSignal.timeout(this.fetchTimeoutMs),
             },
-            body: JSON.stringify([
-              { id: "main", state: JSON.parse(text), updated_at: new Date().toISOString() },
-            ]),
-          },
-        );
-        if (!response.ok) {
-          throw new Error(
-            `Persistent state could not be saved to Supabase (HTTP ${response.status}).`,
           );
+          if (!response.ok) {
+            throw new Error(
+              `Persistent state could not be saved to Supabase (HTTP ${response.status}).`,
+            );
+          }
+          this.failures = 0;
+        } catch (error) {
+          // Keep the latest state pending and retry with backoff.
+          // A newer save that landed during the attempt wins.
+          this.failures += 1;
+          if (this.pending === undefined && this.pendingState === undefined) {
+            this.pending = text;
+          }
+          this.log(
+            `Saving state failed, will retry: ${error instanceof Error ? error.message : "unknown error"}`,
+          );
+          this.scheduleRetry();
+          return;
         }
       }
+    } catch (error) {
+      // Serialising or anything unexpected: log, keep pending, retry.
+      this.failures += 1;
+      this.log(
+        `Saving state failed, will retry: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+      this.scheduleRetry();
     } finally {
       this.writing = false;
     }
   }
 
-  async flush(): Promise<void> {
+  async flush(force = false): Promise<void> {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    if (this.retryTimer) {
+      if (!force) {
+        // Inside a backoff window. The retry timer owns the pending
+        // latest state; do not hammer storage on every request.
+        return;
+      }
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+      this.retryAt = 0;
+    }
     this.startDrain();
-    await this.queue;
-    if (this.pending !== undefined || this.pendingState !== undefined) {
+    await this.queue.catch(() => undefined);
+    if (
+      (this.pending !== undefined || this.pendingState !== undefined) &&
+      !this.retryTimer
+    ) {
       this.startDrain();
-      await this.queue;
+      await this.queue.catch(() => undefined);
     }
   }
 }

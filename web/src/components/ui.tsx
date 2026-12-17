@@ -251,18 +251,30 @@ export function Countdown({
   targetIso,
   periodSeconds,
   big = false,
+  waiting = false,
 }: {
   targetIso: string;
   periodSeconds?: number;
   big?: boolean;
+  // True when payday is due and auto-pay is off, so it waits for a
+  // person. The countdown lands and stays on Due now instead of
+  // rolling toward a second payday nobody owes yet.
+  waiting?: boolean;
 }) {
   const now = useNow(250);
-  // Roll a past target forward by whole periods: the countdown
-  // always ticks toward the next payday, never sticks on due while
-  // a payday is being paid or the next poll is still in flight.
+  const size = big ? "text-[38px] leading-none sm:text-7xl" : "text-2xl";
+  if (waiting && new Date(targetIso).getTime() <= now)
+    return (
+      <span className={`due-pulse font-mono font-bold tabular-nums ${size}`} role="timer" aria-label="Payday is due now. Press Run payday.">
+        Due now
+      </span>
+    );
+  // Roll a past target forward by whole periods: with auto-pay on
+  // the countdown always ticks toward the next payday, never sticks
+  // on due while a payday is being paid or the next poll is still
+  // in flight.
   const target = new Date(nextBoundaryMs(targetIso, periodSeconds, now)).toISOString();
   const c = countdownParts(target, now);
-  const size = big ? "text-[38px] leading-none sm:text-7xl" : "text-2xl";
   if (c.due)
     return (
       <span className={`due-pulse font-mono font-bold tabular-nums ${size}`} role="timer" aria-label="Payday is due now">
@@ -588,7 +600,7 @@ export function GroupFacts({ group }: { group: Group }) {
     ["You can take out", `${rusd(Math.max(0, group.freeCents))} ${ASSET}`],
     ["Money left covers", group.runwayPaydays === 1 ? "1 future payday" : `${group.runwayPaydays.toLocaleString()} future paydays`],
     ["Paydays waiting", group.owedPeriods === 1 ? "1 payday waiting" : `${group.owedPeriods} paydays waiting`],
-    ["Auto-pay", group.autoRun ? "On, pays itself" : "Off, press Run payday only"],
+    ["Auto-pay", group.autoRun ? "On, pays itself" : group.name === "Demo crew" ? "Off for the demo, try it yourself" : "Off, press Run payday only"],
     ["How often", periodLabel(group.periodSeconds)],
   ];
   return (

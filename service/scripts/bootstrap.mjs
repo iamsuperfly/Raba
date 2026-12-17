@@ -81,8 +81,8 @@ function log(message) {
 
 // True once the demo has reached ready. A routine recheck must not
 // flip status back to bootstrapping: the service gates auto-pay on
-// ready, so that paused the 5 second payday every minute and owed
-// periods piled up. Only a real node or channel failure downgrades.
+// ready, so that paused payday on every recheck. Only a real node
+// or channel failure downgrades.
 let bootstrapReady = false;
 
 function setStatus(state, detail) {
@@ -449,7 +449,34 @@ async function ensureDemoGroup(payerAddress, receiverInfo, plan) {
   await seedDemoGroup(payerAddress, receiverInfo);
 }
 
+// Light recheck once ready. The full setup talks to both nodes,
+// reconnects the peer, checks treasury CKB on chain and lists
+// channels; doing all of that every minute on a 0.1 CPU host
+// starved health checks. When the demo is healthy this only lists
+// groups and channels, and anything that needs work falls through
+// to the full setup below. Returns true when nothing needed doing.
+let knownNodes = null;
+async function lightRecheck() {
+  if (!knownNodes) return false;
+  const plan = planDemoRunway(
+    await listGroups(),
+    knownNodes.payerAddress,
+    knownNodes.receiverPubkey,
+  );
+  if (plan.action !== "none") return false;
+  const channels = (await fnnRpc(payerRpc, "list_channels")).channels ?? [];
+  const channelLocal = demoChannelLocalTotal(
+    channels,
+    knownNodes.receiverPubkey,
+    asset.typeScript,
+  );
+  if (channelLocal < plan.requiredChannelLocalBaseUnits) return false;
+  log("Demo recheck: group and channel healthy, nothing to do.");
+  return true;
+}
+
 async function setupOnce(payerKey, { recheck = false } = {}) {
+  if (recheck && (await lightRecheck())) return;
   if (recheck) {
     // Already ready: stay ready through the routine recheck so
     // auto-pay keeps paying. Status only drops below if the
@@ -468,6 +495,7 @@ async function setupOnce(payerKey, { recheck = false } = {}) {
   const receiverAddress = ckbTestnetAddress(
     receiverInfo.default_funding_lock_script,
   );
+  knownNodes = { payerAddress, receiverPubkey: receiverInfo.pubkey };
   if (!payerAddress || !receiverAddress) {
     throw new Error("Could not derive node CKB addresses from node_info.");
   }
@@ -579,13 +607,15 @@ async function setupLoop(payerKey) {
     try {
       await setupOnce(payerKey, { recheck: bootstrapReady });
       failures = 0;
-      // Stay self-healing: recheck every minute. The demo group is
-      // kept near 1,000 paydays of runway, so this loop is the
-      // refill path: runway is topped up before it runs low, a
-      // drained channel gets a fresh one beside it, and a stale or
-      // absurdly overfunded group is closed and reseeded, so judges
-      // never find a dead demo or a six figure demo balance.
-      await sleep(60_000);
+      // Stay self-healing: recheck every 5 minutes once ready. The
+      // demo is manual now, one payday every 2 minutes at most, and
+      // runway is kept near 1,000 paydays, so 5 minutes is plenty:
+      // runway is topped up before it runs low, a drained channel
+      // gets a fresh one beside it, and a stale or absurdly
+      // overfunded group is closed and reseeded, so judges never
+      // find a dead demo or a six figure demo balance. Rechecking
+      // every minute starved the small host for no gain.
+      await sleep(bootstrapReady ? 300_000 : 60_000);
     } catch (error) {
       failures += 1;
       const action = recheckFailureAction({

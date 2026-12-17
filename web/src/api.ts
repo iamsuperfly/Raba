@@ -404,14 +404,14 @@ const personAddress = (p: ServicePerson): string =>
   already includes held money, and service free is floored at zero. The web
   identity is free = balance - owed - held, with owed meaning the unpaid
   started periods total, so held is the service total held (money waiting to collect plus
-  any waiting moneyday tip) and free is derived by the identity. Free can be
+  any waiting payday tip) and free is derived by the identity. Free can be
   negative when a started payday is not funded yet, which is the shortfall.
-  The next payday shown is the service nextPaydayAt, the following
-  period boundary, so the countdown ticks toward the next payday
-  even while one is due or being paid. Deriving it from the
-  processed count put it in the past whenever the group was behind,
-  which stuck the countdown on due. Owed periods carry the due
-  state separately.
+  The next payday shown is the service nextPaydayAt. With auto-pay
+  on it is the following period boundary, so the countdown ticks
+  toward the next payday even while one is being paid. With
+  auto-pay off, like the demo, a due payday carries the time it
+  fell due and the page shows Due now while it waits. Owed periods
+  carry the due state separately, capped at one for the demo.
   The last payday is the scheduled time of the last processed period. The
   people list locks exactly when the service refuses people changes: a
   started payday is unpaid, or the group is closed. Runway is the service
@@ -928,7 +928,7 @@ export const api = {
       async () => {
         const body = await request<{ groups: ServiceGroup[] }>("/groups");
         // Group list only. Payslips load with the one group being
-        // looked at, so the 5 second demo stays light to poll.
+        // looked at, so polling stays light on the small service.
         return { groups: body.groups.map((g) => mapGroup(g)) };
       },
       () => ({ groups: demo.listGroups() }),
@@ -1384,15 +1384,18 @@ const hash = () =>
 function refreshDerived(g: DemoGroup): DemoGroup {
   const active = g.people.filter((p) => p.active);
   g.totalPerPeriodCents = active.reduce((s, p) => s + p.amountCents, 0);
-  g.owedCents = g.status === "open" ? g.totalPerPeriodCents : 0;
+  // Due and waiting is one payday owed, never a pile. Before it is
+  // due, nothing is owed yet.
+  const due = g.status === "open" && Date.now() >= new Date(g.nextPaydayAt).getTime();
+  g.owedPeriods = due ? 1 : 0;
+  g.owedCents = due ? g.totalPerPeriodCents + g.runnerTipCents : 0;
   g.heldCents = g.people.reduce((s, p) => s + p.heldCents, 0);
   g.freeCents = g.balanceCents - g.owedCents - g.heldCents;
   const perRun = g.totalPerPeriodCents + g.runnerTipCents;
-  g.runwayPaydays = perRun > 0 ? Math.max(0, Math.floor((g.balanceCents - g.heldCents) / perRun)) : 0;
-  const msLeft = new Date(g.nextPaydayAt).getTime() - Date.now();
-  g.scheduleLocked = g.status === "open" && msLeft <= 60_000;
+  g.runwayPaydays = perRun > 0 ? Math.max(0, Math.floor(g.freeCents / perRun)) : 0;
+  g.scheduleLocked = due;
   g.scheduleLockReason = g.scheduleLocked
-    ? "Payday is due or under a minute away, so the people list cannot change until it runs. This stops anyone changing amounts at the last second."
+    ? "A payday has started and is not paid yet. Run payday first, then change people."
     : null;
   return g;
 }
@@ -1450,8 +1453,8 @@ function seedDemo(): DemoGroup[] {
     employerAddress: "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqemployer",
     pendingEmployerAddress: null,
     status: "open",
-    periodSeconds: 5,
-    nextPaydayAt: new Date(now + 5_000).toISOString(),
+    periodSeconds: 120,
+    nextPaydayAt: new Date(now).toISOString(),
     lastPaydayAt: lastAt,
     runnerTipCents: 5,
     balanceCents: 355055,
@@ -1460,7 +1463,7 @@ function seedDemo(): DemoGroup[] {
     freeCents: 0,
     totalPerPeriodCents: 0,
     runwayPaydays: 0,
-    autoRun: true,
+    autoRun: false,
     owedPeriods: 0,
     scheduleLocked: false,
     scheduleLockReason: null,

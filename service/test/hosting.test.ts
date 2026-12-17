@@ -178,8 +178,9 @@ test("demo seed pays every person to the receiver node, about 1000 paydays funde
     receiverPubkey: "02receiver",
     now: 1_000_000,
   });
-  assert.equal(payload.periodSeconds, 5);
-  assert.equal(payload.firstPaydayAt, 1_005_000);
+  assert.equal(payload.periodSeconds, 120);
+  assert.equal(payload.autoRun, false);
+  assert.equal(payload.firstPaydayAt, 1_000_000);
   assert.deepEqual(
     payload.people.map((p: { amountRUSD: string }) => p.amountRUSD),
     ["1.20", "0.95", "0.80", "0.55"],
@@ -212,7 +213,8 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
     createdAt: 1000,
     runwayPeriods: "1000",
     unpaidStartedPeriods: 1,
-    periodSeconds: 5,
+    periodSeconds: 120,
+    autoRun: false,
     balanceBaseUnits: "355355000000",
     ...over,
   });
@@ -279,7 +281,10 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
     "seed",
   );
 
-  // An old-shape demo group from before the 5 second period reseeds.
+  // An old-shape demo group the service has not migrated reseeds.
+  // In production the service migrates the old 5 second demo to
+  // 2 minutes manual on boot, keeping balance and receipts, so the
+  // bootstrap sees the new shape and leaves it alone.
   assert.equal(
     host.planDemoRunway([group({ periodSeconds: 600 })], employer).action,
     "reseed",
@@ -346,8 +351,8 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
 });
 
 test("recheck keeps ready, downgrades only on real failure", () => {
-  // Routine recheck error while ready: stay ready, auto-pay keeps
-  // paying the 5 second demo instead of owed periods piling up.
+  // Routine recheck error while ready: stay ready instead of
+  // pausing payday on every recheck.
   assert.equal(
     host.recheckFailureAction({ wasReady: true, failures: 1, downgrade: false }),
     "keep-ready",

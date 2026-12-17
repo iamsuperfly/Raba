@@ -12,13 +12,15 @@ export const MAX_RUNNER_TIP_BASE_UNITS = 10n * BASE_UNITS_PER_RUSD;
 // button and no approval needed to receive test money.
 export const TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS = 10001n * BASE_UNITS_PER_RUSD;
 export const TEST_DOLLAR_TOPUP_WINDOW_MS = 24 * 60 * 60 * 1000;
-// The hosted demo group pays every 5 seconds. User groups keep the
-// 60 second floor above; only the service seed may use the demo period.
-export const DEMO_PERIOD_SECONDS = 5;
+// The hosted demo group counts down 2 minutes, then waits. Auto-pay
+// stays off for the demo, so payday only happens when someone presses
+// Run payday. User groups keep the 60 second floor above and auto-pay
+// on by default.
+export const DEMO_PERIOD_SECONDS = 120;
 export const DEMO_GROUP_NAME = "Demo crew";
 // Demo history kept in full. Older demo payslips are totalled into
 // aggregate ledger entries so proof totals still add up exactly,
-// while stored state stays bounded at a 5 second payday.
+// while stored state stays bounded however often people run it.
 export const DEMO_KEPT_PAYSLIPS = 50;
 export const DEMO_KEPT_RUNS = 10;
 // Runner identity for auto-pays. Plain label, not a wallet address:

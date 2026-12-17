@@ -33,10 +33,11 @@ export default function GroupPage({ id }: { id: string }) {
     load().catch(() => setMessage({ kind: "plain", text: "This group could not be loaded." }));
     const timer = setInterval(
       () => void load().catch(() => undefined),
-      group?.name === "Demo crew" || (group?.periodSeconds ?? 99) <= 10 ? 1_000 : 10_000,
+      5_000,
     );
     return () => clearInterval(timer);
-    // Poll faster only for the 5 second demo group.
+    // Poll every few seconds. The countdown ticks on this page, and
+    // polling every second hammered the small hosted service.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, group?.name]);
 
@@ -65,9 +66,10 @@ export default function GroupPage({ id }: { id: string }) {
 
   const actor = wallet.address ?? "";
   const isEmployer = !!wallet.address && wallet.address === group.employerAddress;
-  // Due means a started payday is unpaid. The countdown ticks
-  // toward the next boundary and never sticks on due.
+  // Due means a started payday is unpaid. With auto-pay off, like
+  // the demo, it waits there until someone presses Run payday.
   const due = group.owedPeriods > 0 && group.status === "open";
+  const isDemo = group.name === "Demo crew";
   const mySlips = wallet.address ? payslips.filter((s) => s.address === wallet.address) : [];
   const shownSlips = slipTab === "mine" ? mySlips : payslips;
 
@@ -102,18 +104,18 @@ export default function GroupPage({ id }: { id: string }) {
           <div className="mt-5 grid gap-5 sm:mt-8 sm:gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-end">
             <div>
               <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
-                {group.status === "closed" ? "Payday no longer runs" : due && group.autoRun ? "Paying now, next payday in" : due ? "Payday is due, next payday in" : "Next payday in"}
+                {group.status === "closed" ? "Payday no longer runs" : due && group.autoRun ? "Paying now, next payday in" : due ? "Payday is due. It waits for you" : "Next payday in"}
               </p>
               {group.status === "open" ? (
-                <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big />
+                <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big waiting={due && !group.autoRun} />
               ) : (
                 <p className="font-display text-5xl font-black uppercase">Closed</p>
               )}
               <p className="mt-2 text-sm text-cream/75">
-                {group.status === "open" && <>Next payday: {new Date(group.nextPaydayAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}. </>}
+                {group.status === "open" && !due && <>Next payday: {new Date(group.nextPaydayAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}. </>}
                 {group.lastPaydayAt && <>Last payday: {dateTime(group.lastPaydayAt)}. </>}
-                Auto-pay {group.autoRun ? "on, pays itself" : "off, press Run payday only"}.
-                {group.owedPeriods > 0 && <> {group.owedPeriods} period{group.owedPeriods === 1 ? "" : "s"} owed.</>}
+                {isDemo ? "Auto-pay off for the demo, try it yourself." : `Auto-pay ${group.autoRun ? "on, pays itself" : "off, press Run payday only"}.`}
+                {group.owedPeriods > 0 && <> {group.owedPeriods} payday waiting.</>}
               </p>
             </div>
             <div className="flex flex-col gap-5 lg:items-end">
@@ -138,7 +140,9 @@ export default function GroupPage({ id }: { id: string }) {
               <p className="max-w-[240px] text-sm leading-snug text-cream/75">
                 {group.autoRun
                   ? `Auto-pay pays itself, tip ${rusd(group.runnerTipCents)} ${ASSET} to the Raba auto-pay. Pressing Run payday earns you the tip.`
-                  : `Auto-pay off. Payday tip ${rusd(group.runnerTipCents)} ${ASSET} goes to whoever presses Run payday.`}
+                  : isDemo
+                    ? `Auto-pay off for the demo, try it yourself. Press Run payday when due and earn the ${rusd(group.runnerTipCents)} ${ASSET} tip.`
+                    : `Auto-pay off. Payday tip ${rusd(group.runnerTipCents)} ${ASSET} goes to whoever presses Run payday.`}
               </p>
               </div>
             </div>
@@ -283,30 +287,35 @@ export default function GroupPage({ id }: { id: string }) {
               )}
               <div className="border border-pine-ink bg-white p-4">
                 <p className="text-sm font-bold text-pine-ink">
-                  Auto-pay is {group.autoRun ? "on" : "off"}.
+                  {isDemo ? "Auto-pay off for the demo, try it yourself." : `Auto-pay is ${group.autoRun ? "on" : "off"}.`}
                 </p>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
-                  On: the service checks every second and pays payday automatically when due,
-                  oldest waiting payday first. Tip goes to the Raba auto-pay. Off: payday only happens when someone presses Run payday and earns the tip.
+                  {isDemo
+                    ? "The demo counts down 2 minutes, then waits. Nothing pays until you press Run payday, and whoever presses it earns the tip. Your own group starts with auto-pay on."
+                    : "On: payday pays itself when due, oldest waiting payday first. Tip goes to the Raba auto-pay. Off: payday only happens when someone presses Run payday and earns the tip."}
                 </p>
-                <PrimaryButton
-                  className="mt-3 px-5 py-2 text-sm"
-                  disabled={busy || !isEmployer}
-                  onClick={() =>
-                    act(async () => {
-                      await api.setAutoRun(group.id, !group.autoRun, actor, wallet.signMessage);
-                      return group.autoRun
-                        ? "Auto-pay paused. Payday now runs only when someone presses Run payday."
-                        : "Auto-pay on. Payday will pay itself when due.";
-                    })
-                  }
-                >
-                  {group.autoRun ? "Pause auto-pay" : "Turn auto-pay on"}
-                </PrimaryButton>
-                {!isEmployer && (
-                  <p className="mt-2 text-[13px] text-pine-ink/65">
-                    Only the group owner wallet can change auto-pay.
-                  </p>
+                {!isDemo && (
+                  <>
+                    <PrimaryButton
+                      className="mt-3 px-5 py-2 text-sm"
+                      disabled={busy || !isEmployer}
+                      onClick={() =>
+                        act(async () => {
+                          await api.setAutoRun(group.id, !group.autoRun, actor, wallet.signMessage);
+                          return group.autoRun
+                            ? "Auto-pay paused. Payday now runs only when someone presses Run payday."
+                            : "Auto-pay on. Payday will pay itself when due.";
+                        })
+                      }
+                    >
+                      {group.autoRun ? "Pause auto-pay" : "Turn auto-pay on"}
+                    </PrimaryButton>
+                    {!isEmployer && (
+                      <p className="mt-2 text-[13px] text-pine-ink/65">
+                        Only the group owner wallet can change auto-pay.
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
               {group.heldCents > 0 && isEmployer && (

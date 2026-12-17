@@ -74,18 +74,21 @@ export const CKB_RPC_URL = "https://testnet.ckbapp.dev/";
 export const CKB_FAUCET_URL = "https://faucet-api.nervos.org/claim_events";
 
 // One payday for the seeded demo group: 1.20 + 0.95 + 0.80 + 0.55 in
-// people, plus a 0.05 payday tip, is 3.55. The demo period is
-// 5 seconds. The group is seeded sane, about 1,000 paydays of
-// runway (3,553.55 with the first payday owed), not hundreds of
-// thousands: a balance like 709,577 covering 199,863 paydays reads
-// as broken, however honest the maths. The bootstrap rechecks every
-// minute and tops the group back up to 1,000 paydays of runway
-// before it drops below 800, opening a fresh 10,000 channel first
-// when the old one cannot cover the top-up. A demo group found with
-// runway or balance far above target (an old huge seed) is closed
-// and reseeded fresh once; user groups are never touched. A judge
-// arriving late always finds a live group, never an empty one, and
-// payday is never held waiting for a refill.
+// people, plus a 0.05 payday tip, is 3.55. The demo counts down
+// 2 minutes with auto-pay off, then waits until someone presses Run
+// payday. It used to pay itself every 5 seconds, about 17,000
+// paydays a day, which starved the small hosted instance. The group
+// is seeded sane, about 1,000 paydays of runway (3,553.55 with the
+// first payday owed), not hundreds of thousands: a balance like
+// 709,577 covering 199,863 paydays reads as broken, however honest
+// the maths. The bootstrap rechecks every few minutes and tops the
+// group back up to 1,000 paydays of runway before it drops below
+// 800, opening a fresh 10,000 channel first when the old one cannot
+// cover the top-up. A demo group found with runway or balance far
+// above target (an old huge seed) is closed and reseeded fresh
+// once; user groups are never touched. A judge arriving late always
+// finds a live group, never an empty one, and payday is never held
+// waiting for a refill.
 export const DEMO = {
   name: "Demo crew",
   people: [
@@ -95,16 +98,16 @@ export const DEMO = {
     { name: "Dara", amountRUSD: "0.55" },
   ],
   runnerTipRUSD: "0.05",
-  periodSeconds: 5,
+  periodSeconds: 120,
   perPaydayBaseUnits: 355_000_000n, // 3.55 token units, people plus tip
   fundPaydays: 1001,
   fundRUSD: "3553.55",
   fundBaseUnits: 355_355_000_000n, // 3553.55 token units
   channelFundingBaseUnits: 1_000_000_000_000n, // 10000 token units
   // Runway the bootstrap keeps on the demo group, in paydays beyond
-  // money already owed. It rechecks every minute and tops up when
-  // runway drops below the floor, still over an hour of paydays in
-  // hand at 5 seconds each, so payday never waits on a refill.
+  // money already owed. At one manual payday every 2 minutes at
+  // most, 800 paydays in hand is more than a day, so payday never
+  // waits on a refill.
   targetRunwayPaydays: 1000,
   topUpBelowRunwayPaydays: 800,
   // Runway or balance far above target means an old huge seed.
@@ -113,7 +116,9 @@ export const DEMO = {
   maxRunwayPaydays: 1500,
   // More unpaid started periods than this with no runway left means
   // the group sat empty while periods piled up. Close it and seed a
-  // fresh group instead of funding a backlog nobody will run.
+  // fresh group instead of funding a backlog nobody will run. The
+  // demo itself never piles up past one due payday, so this only
+  // guards an old-shape group the service has not migrated.
   staleUnpaidPeriods: 3,
   // Held money only means delivery is broken when a full payday of
   // it has sat stuck this long. Mid-payday, held is normally a full
@@ -501,10 +506,10 @@ export function planDemoRunway(groups, employerAddress, receiverPubkey, now = Da
   };
 }
 
-// Bootstrap status during the once-a-minute recheck. Once ready,
-// stay ready: the service gates auto-pay on ready, so flipping to
-// bootstrapping for every routine recheck pauses the 5 second demo
-// payday each minute and owed periods pile up. Downgrade only on a
+// Bootstrap status during the routine recheck. Once ready, stay
+// ready: the service gates auto-pay on ready, so flipping to
+// bootstrapping for every routine recheck pauses payday each time.
+// Downgrade only on a
 // real failure: a node or channel failure marked downgrade, or
 // three rechecks failing in a row. A first transient error (one
 // slow RPC answer) keeps the demo paying.
@@ -543,8 +548,13 @@ export function demoGroupPayload({ employerAddress, receiverPubkey, now }) {
   return {
     name: DEMO.name,
     employer: employerAddress,
+    // Auto-pay off for the demo, try it yourself. Your own group
+    // starts with auto-pay on.
+    autoRun: false,
     periodSeconds: DEMO.periodSeconds,
-    firstPaydayAt: now + DEMO.periodSeconds * 1000,
+    // Due now on first load, ready to run. No initial waiting:
+    // the 2 minute countdown starts after someone runs it.
+    firstPaydayAt: now,
     runnerTipRUSD: DEMO.runnerTipRUSD,
     people: DEMO.people.map((person) => ({
       name: person.name,

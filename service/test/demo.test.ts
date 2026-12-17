@@ -3,6 +3,7 @@ import test from "node:test";
 import { RabaService } from "../src/domain.ts";
 import { FakeRail } from "../src/rail.ts";
 import { MemoryStore } from "../src/store.ts";
+import { FakeTreasury } from "../src/treasury.ts";
 import { BASE_UNITS_PER_RUSD as RUSD } from "../src/types.ts";
 
 const T0 = 1_800_000_000_000;
@@ -15,6 +16,7 @@ function demoService() {
     rail: new FakeRail(),
     store,
     clock: () => now,
+    treasury: new FakeTreasury(),
   });
   return {
     service,
@@ -36,25 +38,26 @@ async function seedDemo(service: RabaService) {
       { name: "Chidi", payeeNodePubkey: RECEIVER, amountBaseUnits: 80_000_000n },
       { name: "Dara", payeeNodePubkey: RECEIVER, amountBaseUnits: 55_000_000n },
     ],
-    periodSeconds: 5,
-    firstPaydayAt: T0 + 5_000,
+    periodSeconds: 120,
+    firstPaydayAt: T0 + 120_000,
     runnerTipBaseUnits: 5_000_000n,
   });
   await service.fund(view.group.id, "cktpayer", 355_355_000_000n);
   return view.group.id;
 }
 
-test("demo period is 5 seconds, user groups keep the 60 second floor", async () => {
+test("demo counts down 2 minutes with auto-pay off, user groups keep the 60 second floor", async () => {
   const { service } = demoService();
   const id = await seedDemo(service);
-  assert.equal(service.getGroup(id).group.periodSeconds, 5);
+  assert.equal(service.getGroup(id).group.periodSeconds, 120);
+  assert.equal(service.getGroup(id).group.autoRun, false);
   assert.throws(
     () =>
       service.createGroup({
         name: "Mine",
         employer: "ckt1owner",
         people: [{ name: "Ada", ckbAddress: "ckt1ada", amountBaseUnits: RUSD }],
-        periodSeconds: 5,
+        periodSeconds: 30,
         firstPaydayAt: T0,
         runnerTipBaseUnits: 0n,
       }),
@@ -65,13 +68,13 @@ test("demo period is 5 seconds, user groups keep the 60 second floor", async () 
 test("demo history is pruned to the last 50 payslips and proof still adds up", async () => {
   const ctx = demoService();
   const id = await seedDemo(ctx.service);
-  // 30 paydays at 5 seconds: 150 payslips written, 50 kept in full.
+  // 30 manual paydays: 150 payslips written, 50 kept in full.
   for (let i = 0; i < 30; i++) {
-    ctx.advance(5_000);
-    const results = await ctx.service.autoRunDue();
-    assert.equal(results.length, 1);
-    assert.equal(results[0]?.run.paidCount, 4);
-    assert.equal(results[0]?.run.heldCount, 0);
+    ctx.advance(120_000);
+    const result = await ctx.service.runPayday(id, "ckt1runner");
+    assert.equal(result.run.paidCount, 4);
+    assert.equal(result.run.heldCount, 0);
+    assert.equal(result.run.tipStatus, "paid");
   }
   const slips = ctx.service.payslips(id);
   assert.equal(slips.length, 50);
@@ -118,14 +121,78 @@ test("user group history is never pruned", async () => {
   assert.equal(ctx.service.proof(id).runs.length, 60);
 });
 
-test("demo behind many periods runs only the latest due payday", async () => {
+test("demo due waits, never piles up, manual run pays once and restarts the countdown", async () => {
   const { service, advance } = demoService();
   const id = await seedDemo(service);
-  advance(60_000);
-  const results = await service.autoRunDue();
-  assert.equal(results.length, 1);
-  assert.equal(results[0]?.run.paidCount, 4);
+  // Countdown lands. Auto-pay must not run the demo.
+  advance(120_000);
+  assert.equal((await service.autoRunDue()).length, 0);
+  let view = service.getGroup(id);
+  assert.equal(view.unpaidStartedPeriods, 1);
+  assert.equal(view.owedBaseUnits, 355_000_000n);
+  // It waits for hours and still only one payday is due.
+  advance(6 * 60 * 60_000);
+  assert.equal((await service.autoRunDue()).length, 0);
+  view = service.getGroup(id);
+  assert.equal(view.unpaidStartedPeriods, 1);
+  assert.equal(view.owedBaseUnits, 355_000_000n);
+  assert.equal(service.payslips(id).length, 0);
+  // Manual run pays 4 people plus the runner tip.
+  const runAt = T0 + 120_000 + 6 * 60 * 60_000;
+  const result = await service.runPayday(id, "ckt1runnerwallet");
+  assert.equal(result.run.paidCount, 4);
+  assert.equal(result.run.heldCount, 0);
+  assert.equal(result.run.tipStatus, "paid");
+  assert.equal(result.payslips.length, 5);
+  // Second press refused exactly once, nobody paid twice.
+  await assert.rejects(
+    () => service.runPayday(id, "ckt1runner"),
+    /already been paid/,
+  );
+  assert.equal(service.payslips(id).length, 5);
+  // Next countdown starts from the run, a full 2 minutes away.
+  view = service.getGroup(id);
+  assert.equal(view.unpaidStartedPeriods, 0);
+  assert.equal(view.nextPaydayAt, runAt + 120_000);
+  advance(119_000);
   assert.equal(service.getGroup(id).unpaidStartedPeriods, 0);
+  advance(1_000);
+  assert.equal(service.getGroup(id).unpaidStartedPeriods, 1);
+});
+
+test("old 5 second auto demo migrates on boot, balance and receipts kept", async () => {
+  const { service, store } = demoService();
+  const id = await seedDemo(service);
+  const group = service.getGroup(id).group;
+  // Recreate the old shape in stored state, many periods behind.
+  group.periodSeconds = 5;
+  group.autoRun = true;
+  group.firstPaydayAt = T0 - 10_000_000;
+  group.processedPeriods = 234;
+  service.markSignatureUsed("migration-test-save");
+  const restarted = new RabaService({
+    rail: new FakeRail(),
+    store,
+    clock: () => T0,
+  });
+  const view = restarted.getGroup(id);
+  assert.equal(view.group.periodSeconds, 120);
+  assert.equal(view.group.autoRun, false);
+  assert.equal(view.group.balanceBaseUnits, 355_355_000_000n);
+  // Opens due and ready to run, exactly one payday due.
+  assert.equal(view.unpaidStartedPeriods, 1);
+  assert.equal(view.nextPaydayAt, T0);
+  assert.equal((await restarted.autoRunDue()).length, 0);
+});
+
+test("demo auto-pay cannot be turned back on", async () => {
+  const { service } = demoService();
+  const id = await seedDemo(service);
+  await assert.rejects(
+    () => service.setAutoRun(id, "cktpayer", true),
+    /stays off for the demo/,
+  );
+  assert.equal(service.getGroup(id).group.autoRun, false);
 });
 
 test("closed demo groups are dropped on boot, user groups kept", async () => {
@@ -157,9 +224,9 @@ test("oldest held time is exposed so mid-payday held is not stale", async () => 
   });
   const id = await seedDemo(service);
   assert.equal(service.getGroup(id).oldestHeldAt, undefined);
-  now += 5_000;
-  await service.autoRunDue();
+  now += 120_000;
+  await service.runPayday(id, "ckt1runner");
   const view = service.getGroup(id);
   assert.ok(view.totalHeldBaseUnits >= 350_000_000n);
-  assert.equal(view.oldestHeldAt, T0 + 5_000);
+  assert.equal(view.oldestHeldAt, T0 + 120_000);
 });

@@ -10,8 +10,9 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
       <>
         <p>
           Raba is scheduled payday for a group. The group owner lists 1 to 100 people and what
-          each person gets, then puts money in once. When the countdown lands, auto-pay pays
-          everyone once, in order, and leaves a receipt for each person.
+          each person gets, then puts money in once. When the countdown lands, your group pays
+          everyone once, in order, and leaves a receipt for each person. The demo group has
+          auto-pay off, so you run its payday yourself.
         </p>
         <p>
           This is a test version on Fiber. {ASSET_NOTE} The money here proves the product works.
@@ -26,15 +27,17 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Your group can pay from every 60 seconds to every 366 days. The demo group pays every
-          5 seconds so you can watch it land. Auto-pay is on by default. When payday is due, it
-          pays the oldest waiting payday first. The payday tip goes to Raba auto-pay and is shown
-          plainly on the receipt.
+          Your group can pay from every 60 seconds to every 366 days, and auto-pay is on by
+          default. When payday is due, it pays the oldest waiting payday first. The payday tip
+          goes to Raba auto-pay and is shown plainly on the receipt. The demo group is different
+          on purpose: it counts down 2 minutes with auto-pay off, then waits. Nothing pays
+          until you press Run payday, and only one payday is ever due at a time.
         </p>
         <p>
-          Anyone can also press Run payday when it is due: the group owner, someone in the group,
+          Anyone can press Run payday when it is due: the group owner, someone in the group,
           or a stranger. That person earns the payday tip, between 0 and 10 {ASSET}. The group
-          owner can pause auto-pay. Before payday is due, pressing Run payday is refused.
+          owner can pause auto-pay on their own group. Before payday is due, pressing Run payday
+          is refused. After you run the demo, its next 2 minute countdown starts from that press.
         </p>
         <p>
           One press pays one payday. Pressing again for the same payday is refused, so nobody is
@@ -77,13 +80,15 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
   },
   {
     id: "run",
-    title: "Auto-pay, with a manual backup",
+    title: "Auto-pay for your group, manual for the demo",
     body: (
       <>
         <p>
-          Watch the countdown. When it lands, auto-pay pays everyone and receipts appear marked
-          Paid. No press is needed. Run payday is the manual backup: when payday is due, anyone
-          can press it and earn the tip. The button cannot be pressed when nothing is due.
+          Watch the countdown. On your own group, when it lands, auto-pay pays everyone and
+          receipts appear marked Paid. No press is needed. On the demo group, auto-pay is off:
+          the countdown lands, payday waits, and you press Run payday yourself and earn the tip.
+          Anyone can press it when payday is due, on any group. The button cannot be pressed
+          when nothing is due.
         </p>
         <p>
           Once a payday is due and not paid yet, the people list cannot change. Nobody can change
@@ -148,7 +153,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         <li>Not audited. This is hackathon software on a test network. Do not treat it as safe for real money.</li>
         <li>Amounts are public. Anyone can see who is in a group and what each person is paid.</li>
         <li>Test {ASSET} has no real value. Payments prove the flow, not a salary.</li>
-        <li>A group holds at most 100 people. Your own group pays at most once every 60 seconds. The 5 second payday is the demo only.</li>
+        <li>A group holds at most 100 people. Your own group pays at most once every 60 seconds. The demo counts down 2 minutes and waits for you to press Run payday.</li>
         <li>A test wallet lives in one browser only. Clear that browser storage and the test wallet is gone.</li>
         <li>If the group runs short, money waits safely until the owner adds more. Raba never takes money from your wallet by itself.</li>
       </ul>
@@ -169,9 +174,9 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         <p>
           {ASSET} is a self-issued test dollar on CKB testnet, used because the RUSD faucet was
           down during the hackathon. It is not RUSD and not USDC. The service holds the payday
-          rules, checks due groups every second, keeps persistent state in service-only storage,
-          and verifies wallet signatures for actions that move money. The web app is static and
-          calls the service for live data.
+          rules, checks due groups every few seconds, keeps persistent state in service-only
+          storage, and verifies wallet signatures for actions that move money. The web app is
+          static and calls the service for live data.
         </p>
       </>
     ),
@@ -193,11 +198,11 @@ export default function Docs() {
           </h2>
           <ol className="stagger mt-5 grid gap-4 md:grid-cols-5">
             {[
-              "Open the home page. The live demo group is already there, counting down its 5 second payday, auto-pay on, money left covering future paydays.",
-              "Watch the countdown land. Auto-pay pays everyone every 5 seconds, payslips stamped PAID, last 5 paydays shown. Or press Run payday while due and earn the tip.",
-              "The Run button then reads Not due yet, and a second press for the same payday is refused. Nobody gets paid twice.",
+              "Open the home page. The live demo group is already there, due and ready to run, auto-pay off for the demo, money left covering future paydays.",
+              "Press Run payday yourself: everyone is paid, payslips stamped PAID, last 5 paydays shown, and you earn the tip. Then the 2 minute countdown to the next one starts.",
+              "The next countdown starts from your press. The Run button reads Not due yet, and a second press for the same payday is refused. Nobody gets paid twice.",
               "Open Receipts. Every payment is checked again and every amount is accounted for.",
-              "Get a test wallet in one click, refilled automatically to 10001 test money. Create your own group with a 2 minute payday, add money, and watch it pay itself.",
+              "Get a test wallet in one click, refilled automatically to 10001 test money. Create your own group with a 2 minute payday, add money, and watch it pay itself. Auto-pay is on for your group.",
             ].map((step, i) => (
               <li key={step} className="card-lift rounded-none border border-cream/25 p-4">
                 <span className="font-display text-3xl font-black uppercase text-cream/60">{i + 1}</span>

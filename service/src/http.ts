@@ -187,7 +187,17 @@ async function send(
   payload: unknown,
   flush?: () => Promise<void>,
 ): Promise<void> {
-  if (flush) await flush();
+  // Saving must never hang or break a reply. A failed save is logged
+  // and retried by the store with the latest state kept pending.
+  if (flush) {
+    try {
+      await flush();
+    } catch (error) {
+      console.log(
+        `Saving state failed, will retry: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+    }
+  }
   const text = JSON.stringify(payload);
   response.writeHead(status, {
     "content-type": "application/json",
@@ -305,11 +315,47 @@ export function createHttpServer(
       );
     }
   };
+  // Only changes wait for a save, and only briefly. Health, info and
+  // every read answer at once: on 17 Dec 2026 health waited on a
+  // whole-state storage write and took up to 28 seconds, so the host
+  // kept killing a healthy service. A save that is slow or failing
+  // is retried in the background with the latest state kept.
+  const flushBounded = async (): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        service.flushPersistence(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 2_500);
+          timer.unref?.();
+        }),
+      ]);
+    } catch (error) {
+      console.log(
+        `Saving state failed, will retry: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
   const reply = (
     response: ServerResponse,
     status: number,
     payload: unknown,
-  ) => send(response, status, payload, () => service.flushPersistence());
+    method = "GET",
+  ) =>
+    send(
+      response,
+      status,
+      payload,
+      method === "GET" || method === "OPTIONS" ? undefined : flushBounded,
+    );
+  // Same reply, with the request method filled in, so changes flush
+  // briefly and reads never do.
+  const replyFor =
+    (method: string) =>
+    (response: ServerResponse, status: number, payload: unknown) =>
+      reply(response, status, payload, method);
   const walletJson = async (address: string) => {
     const w = await service.walletView(address);
     return {
@@ -341,6 +387,7 @@ export function createHttpServer(
       const url = new URL(request.url ?? "/", "http://localhost");
       const parts = url.pathname.split("/").filter(Boolean);
       const method = request.method ?? "GET";
+      const reply = replyFor(method);
       if (method === "OPTIONS") return await reply(response, 204, {});
       // Health answers at once, even while the hosted bootstrap is
       // still funding nodes and opening the channel in the
@@ -427,13 +474,13 @@ export function createHttpServer(
               ? body.periodSeconds
               : Number(body.periodSeconds);
           const employer = employerOf(request, body);
-          // The 5 second demo group is seeded by the service itself
-          // over loopback. A visitor cannot create a group with the
-          // demo name or a period under the 60 second user floor.
+          // The demo group is seeded by the service itself over
+          // loopback. A visitor cannot create a group with the demo
+          // name or a period under the 60 second user floor.
           const isDemoSeed = text(body, "name") === "Demo crew";
           if (isDemoSeed && !isLoopback(request)) {
             throw new DomainError(
-              "Payday must be at least 60 seconds apart for your own group. The 5 second payday is the live demo only.",
+              "That name is the live demo group. Give your own group a different name.",
               403,
             );
           }
@@ -455,7 +502,9 @@ export function createHttpServer(
             periodSeconds,
             firstPaydayAt: firstPaydayAt(body),
             runnerTipBaseUnits: readAmount(body, "runnerTip", false) ?? 0n,
-            autoRun: body.autoRun !== false,
+            // Auto-pay stays off for the demo. Your own group starts
+            // with auto-pay on unless you turn it off.
+            autoRun: isDemoSeed ? false : body.autoRun !== false,
             allowShortPeriod: isDemoSeed && isLoopback(request),
           });
           return await reply(response, 201, { group: groupJson(view) });
@@ -625,6 +674,7 @@ export function createHttpServer(
       }
       throw new DomainError("That page was not found.", 404);
     } catch (error) {
+      const reply = replyFor(request.method ?? "GET");
       if (error instanceof DomainError) {
         return await reply(response, error.status, { error: error.message });
       }

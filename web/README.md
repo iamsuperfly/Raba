@@ -26,9 +26,12 @@ connects, with no signature needed to receive. The wallet address is the
 actor identity: employer, runner, or collector. Actions that move money
 sign a plain action message, checked by the service. My Groups lists own
 groups with countdown, auto-pay state, owed periods, balance, free balance
-covers future paydays and held pay. The home and demo group pages poll
-every 2 seconds so the 5 second demo payday and its payslips appear
-without reload, and demo receipts show the last 5 paydays only. The demo
+covers future paydays and held pay. The home and group pages poll
+every few seconds so a payday run by someone else appears without
+reload, while the countdown ticks on the page. Demo receipts show the
+last 5 paydays only. Auto-pay is off for the demo, try it yourself:
+it counts down 2 minutes, waits when due, and the next countdown
+starts when someone presses Run payday. The demo
 payday needs no wallet. Every page is readable with no wallet.
 
 ## Service API contract (canonical) and web translation

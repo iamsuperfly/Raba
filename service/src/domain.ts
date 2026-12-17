@@ -4,10 +4,14 @@
 //
 // Plain rules enforced here:
 // - A group holds 1 to 100 people, each paid a set amount per payday.
-// - Payday runs automatically: the service checks due groups every
-//   second and runs them, oldest waiting payday first. Anyone can also
-//   run a due payday manually and earn the payday tip. On an automatic
-//   run the tip goes to the Raba auto-pay, labelled plainly.
+// - Payday runs automatically for your own groups: the service checks
+//   due groups every few seconds and runs them, oldest waiting payday
+//   first. Anyone can also run a due payday manually and earn the
+//   payday tip. On an automatic run the tip goes to the Raba
+//   auto-pay, labelled plainly. The demo group is the one exception:
+//   auto-pay stays off, its 2 minute countdown lands and then waits
+//   until someone presses Run payday. It never piles up more than
+//   one due payday, and the next countdown starts when it is run.
 // - Each person is paid exactly once per payday, in stored order.
 //   Missed periods are paid oldest first, one payday per run call.
 // - The period counter advances before any payment is attempted, so a
@@ -72,8 +76,8 @@ export interface CreateGroupInput {
   employer: string;
   walletOwned?: boolean;
   autoRun?: boolean;
-  // Only the service seed (loopback) may create the 5 second demo
-  // group. User groups keep the 60 second floor.
+  // Only the service seed (loopback) may create the demo group.
+  // User groups keep the 60 second floor.
   allowShortPeriod?: boolean;
   people: PersonInput[];
   periodSeconds: number;
@@ -174,6 +178,28 @@ export class RabaService {
     }
     for (const group of this.state.groups) {
       if (this.isDemoGroup(group) && this.pruneDemoHistory(group)) migrated = true;
+    }
+    // Demo shape migration. The old demo paid itself every 5 seconds,
+    // about 17,000 paydays a day, which starved the small hosted
+    // instance until health checks timed out. The demo now counts
+    // down 2 minutes with auto-pay off and waits for a person to
+    // press Run payday. An old demo group keeps its balance, people
+    // and receipts; only its timing changes. It opens due and ready
+    // to run, exactly one payday due, no initial waiting and no
+    // pile of owed paydays. User groups are never touched here.
+    for (const group of this.state.groups) {
+      if (!this.isDemoGroup(group) || group.closed) continue;
+      if (group.periodSeconds !== DEMO_PERIOD_SECONDS) {
+        group.periodSeconds = DEMO_PERIOD_SECONDS;
+        group.firstPaydayAt =
+          this.clock() -
+          group.processedPeriods * DEMO_PERIOD_SECONDS * 1000;
+        migrated = true;
+      }
+      if (group.autoRun !== false) {
+        group.autoRun = false;
+        migrated = true;
+      }
     }
     if (migrated) this.save();
   }
@@ -390,10 +416,10 @@ export class RabaService {
     return group.name === DEMO_GROUP_NAME && !group.walletOwned;
   }
 
-  // Bound demo history. At a 5 second payday the demo would write
-  // about 17,000 paydays a day into stored state. Keep the last
+  // Bound demo history. However often people run the demo, stored
+  // state must stay small. Keep the last
   // DEMO_KEPT_PAYSLIPS finished payslips, the last
-  // DEMO_KEPT_PAYSLIPS waiting moneyslips and DEMO_KEPT_RUNS runs in
+  // DEMO_KEPT_PAYSLIPS waiting payslips and DEMO_KEPT_RUNS runs in
   // full, and total older payslips into one aggregate ledger entry
   // per kind, so proof totals still add up to the cent. Held demo
   // shares must be bounded too: a restart with the channel not yet
@@ -489,14 +515,14 @@ export class RabaService {
 
   private save(): void {
     // No pruning here. Pruning every group on every save made each
-    // 5 second demo payday scan all stored history several times,
-    // starving health checks on the free host. Demo history is
-    // pruned once per demo run and on boot instead.
+    // demo payday scan all stored history several times, starving
+    // health checks on the free host. Demo history is pruned once
+    // per demo run and on boot instead.
     this.store.save(this.state);
   }
 
-  async flushPersistence(): Promise<void> {
-    await this.store.flush();
+  async flushPersistence(force = false): Promise<void> {
+    await this.store.flush(force);
   }
 
   private findGroup(groupId: string): Group {
@@ -563,11 +589,20 @@ export class RabaService {
 
   view(group: Group, now = this.clock()): GroupView {
     const periodTotalBaseUnits = this.periodTotal(group);
-    const startedPeriods = this.startedPeriods(group, now);
-    const unpaidStartedPeriods = Math.max(
-      0,
-      startedPeriods - group.processedPeriods,
-    );
+    const demo = this.isDemoGroup(group) && !group.closed;
+    // The demo waits when due. However long it waits, only one
+    // payday is ever due: no owed pile, and the money set aside and
+    // runway figures stay sane. Your own groups keep full catch-up,
+    // every missed payday owed oldest first.
+    const unpaidStartedPeriods = demo
+      ? Math.min(
+          1,
+          Math.max(0, this.startedPeriods(group, now) - group.processedPeriods),
+        )
+      : Math.max(0, this.startedPeriods(group, now) - group.processedPeriods);
+    const startedPeriods = demo
+      ? group.processedPeriods + unpaidStartedPeriods
+      : this.startedPeriods(group, now);
     const totalHeldBaseUnits = this.totalHeld(group.id);
     const heldTimestamps = this.state.payslips
       .filter((slip) => slip.groupId === group.id && slip.status === "held")
@@ -588,10 +623,16 @@ export class RabaService {
       group.closed || perPeriod === 0n ? 0n : freeBaseUnits / perPeriod;
     const nextPaydayAt = group.closed
       ? undefined
-      : group.firstPaydayAt +
-        Math.max(startedPeriods, group.processedPeriods) *
-          group.periodSeconds *
-          1000;
+      : demo && unpaidStartedPeriods > 0
+        ? // Due and waiting: the time it fell due, in the past, so
+          // the page shows Due now instead of counting toward a
+          // second payday nobody owes yet.
+          group.firstPaydayAt +
+          group.processedPeriods * group.periodSeconds * 1000
+        : group.firstPaydayAt +
+          Math.max(startedPeriods, group.processedPeriods) *
+            group.periodSeconds *
+            1000;
     return {
       group,
       periodTotalBaseUnits,
@@ -715,7 +756,12 @@ export class RabaService {
       closed: false,
       createdAt: this.clock(),
       walletOwned: Boolean(input.walletOwned),
-      autoRun: input.autoRun !== false,
+      // The seeded demo never pays itself. Your own group starts
+      // with auto-pay on unless you turn it off.
+      autoRun:
+        clean(input.name) === DEMO_GROUP_NAME && !input.walletOwned
+          ? false
+          : input.autoRun !== false,
     };
     this.state.groups.push(group);
     this.save();
@@ -999,6 +1045,12 @@ export class RabaService {
     return this.withLock(groupId, async () => {
       const group = this.findGroup(groupId);
       this.requireEmployer(group, employer);
+      if (this.isDemoGroup(group) && enabled) {
+        throw new DomainError(
+          "Auto-pay stays off for the demo. Press Run payday yourself when it is due.",
+          409,
+        );
+      }
       group.autoRun = Boolean(enabled);
       this.save();
       return this.view(group);
@@ -1110,7 +1162,7 @@ export class RabaService {
       const available = group.balanceBaseUnits - view.totalHeldBaseUnits;
       const insufficient = available < needed;
 
-      // Advance the counter, write a waiting moneyslip for every person and
+      // Advance the counter, write a waiting payslip for every person and
       // for the tip, and save, all before any payment is attempted.
       // From here this period can never be run again, and if the process
       // dies mid run every unpaid share is already held for its owner
@@ -1156,9 +1208,9 @@ export class RabaService {
 
       let paidCount = 0;
       let heldCount = 0;
-      // The demo pays every 5 seconds, so its people are paid in
-      // parallel over the demo channel. User groups keep paying in
-      // stored order, one at a time. Payslip order never changes.
+      // People are paid in stored order, one at a time, over the
+      // one demo channel for the demo group. Payslip order never
+      // changes.
       const payPerson = async (index: number, person: Person) => {
         const slip = payslips[index] as Payslip;
         slip.attempts += 1;
@@ -1208,8 +1260,11 @@ export class RabaService {
         }
       }
 
-      // Payday tip last. If it fails, it stays held for the runner to
-      // collect. People are not paid again to fix a tip.
+      // Payday tip last. A wallet runner is paid test money to their
+      // wallet, on the demo group too, so pressing Run payday really
+      // earns the tip. A node runner is paid over Fiber. If it fails,
+      // it stays held for the runner to collect. People are not paid
+      // again to fix a tip.
       let tipStatus: RunRecord["tipStatus"] = "none";
       if (tipSlip) {
         tipSlip.attempts += 1;
@@ -1217,7 +1272,7 @@ export class RabaService {
           ? { ok: false as const, reason: "The group balance does not cover this payday yet. This tip is waiting safely until the owner adds money." }
           : runnerAddress === SERVICE_RUNNER
             ? { ok: true as const, paymentHash: undefined, feeBaseUnits: 0n }
-            : group.walletOwned && runnerAddress.startsWith("ckt1") && this.treasury
+            : runnerAddress.startsWith("ckt1") && this.treasury
             ? await this.treasuryPay(runnerAddress, group.runnerTipBaseUnits, `Raba payday tip, ${group.name}, period ${period + 1}`)
             : await this.safePay({
                 to: targetForAddress(runnerAddress),
@@ -1273,39 +1328,38 @@ export class RabaService {
         timestamp: this.clock(),
       };
       this.state.runs.push(run);
-      if (this.isDemoGroup(group)) this.pruneDemoHistory(group);
+      if (this.isDemoGroup(group) && !group.closed) {
+        // The next demo countdown starts from this run, a full
+        // period away. However long the demo sat due, stale periods
+        // are skipped, so a second press is refused and only one
+        // payday can ever be due at a time.
+        group.firstPaydayAt =
+          this.clock() +
+          group.periodSeconds * 1000 -
+          group.processedPeriods * group.periodSeconds * 1000;
+        this.pruneDemoHistory(group);
+      }
       this.save();
       return { run, payslips, view: this.view(group) };
     });
   }
 
-  // Auto-payner. Called every second by the server, so the
-  // 5 second demo payday lands on time. Runs every due group with
-  // auto-pay on, oldest waiting payday first, exactly once through the
-  // same runPayday rules as a manual run. Missed periods catch up
-  // oldest first. Insufficient balance becomes waiting safely, never
-  // an auto debit from any wallet. Caps per group and per call keep
-  // one tick bounded; the next tick continues the catch-up.
+  // Auto-pay runner. Called every few seconds by the server. Runs
+  // every due group with auto-pay on, oldest waiting payday first,
+  // exactly once through the same runPayday rules as a manual run.
+  // Missed periods catch up oldest first. Insufficient balance
+  // becomes waiting safely, never an auto debit from any wallet.
+  // Caps per group and per call keep one tick bounded; the next
+  // tick continues the catch-up. The demo group is never run here:
+  // auto-pay stays off for the demo and it waits for a person.
   async autoRunDue(maxRuns = 10): Promise<RunResult[]> {
     const results: RunResult[] = [];
     for (const group of [...this.state.groups]) {
       // A closed demo group is history. Its unpaid started periods
       // must not keep generating money waiting to collect after a reseed.
-      if (group.closed && this.isDemoGroup(group)) continue;
-      const demo = this.isDemoGroup(group);
-      if (demo && !group.closed) {
-        // Demo only: after a restart the demo can be many periods
-        // behind. Skip stale demo periods to the latest due one so
-        // catch-up bursts never starve the host. User groups keep
-        // full oldest-first catch-up, nothing owed is skipped.
-        const started = this.startedPeriods(group);
-        if (started - group.processedPeriods > 1) {
-          group.processedPeriods = started - 1;
-          this.save();
-        }
-      }
+      if (this.isDemoGroup(group)) continue;
       let groupRuns = 0;
-      while (results.length < maxRuns && groupRuns < (demo ? 1 : 5)) {
+      while (results.length < maxRuns && groupRuns < 5) {
         groupRuns += 1;
         const current = this.state.groups.find((item) => item.id === group.id);
         if (!current || !this.autoRunEnabled(current)) break;

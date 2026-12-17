@@ -12,25 +12,29 @@ Raba is scheduled payday on Fiber testnet (CKB testnet, Aggron). The live
 demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed
 following organiser guidance because the RUSD faucet is down. It is not
 RUSD and not USDC. Raba is RUSD ready when the faucet returns: the asset
-is config, with the same 8 decimals. Auto-pay is on by default: the service
-checks due groups every second and runs payday itself, tip to the Raba
-auto-pay. Anyone who runs it manually earns the tip instead, so
-payday never waits for the employer to be online. The employer can pause
-auto-pay with a wallet signature.
+is config, with the same 8 decimals. Auto-pay is on by default for your
+own group: the service checks due groups every few seconds and runs
+payday itself, tip to the Raba auto-pay. Anyone who runs it manually
+earns the tip instead, so payday never waits for the employer to be
+online. The employer can pause auto-pay with a wallet signature. The
+demo group is the one exception: auto-pay off for the demo, try it
+yourself. It counts down 2 minutes, then waits until someone presses
+Run payday.
 
 ## The two minute judge path
 
 1. Open https://raba-payday.vercel.app . A live payday group is on the
    first screen, with its people,
-   amounts, countdown to the next payday, auto-pay on, and how many future
-   paydays the free balance covers beyond money owed or held. No wallet is
-   needed to look.
-2. The demo countdown is 5 seconds. Watch it land: auto-pay pays everyone
-   and payslips stamp PAID, or HELD if that share could not be delivered.
-   Demo receipts show the last 5 paydays only. If a period is due, anyone
-   can also press Run payday manually and earn the tip.
-3. The button then reads Not due yet. The same period can never be paid
-   twice, and a second run is refused in plain words.
+   amounts, countdown to the next payday, auto-pay off for the demo, and
+   how many future paydays the free balance covers beyond money owed or
+   held. No wallet is needed to look.
+2. The demo opens due and ready, no waiting. Press Run payday
+   yourself: everyone is paid and payslips stamp PAID, or HELD if that
+   share could not be delivered, and you earn the payday tip. Demo
+   receipts show the last 5 paydays only.
+3. The next countdown starts from your press. The button then reads Not
+   due yet. The same period can never be paid twice, and a second run
+   is refused in plain words.
 4. Open the proof page. It re-checks the group: everyone paid once and in
    order, every payslip matches a payment record, every cent is accounted
    for, and a second run right now would be refused. The ledger lists every
@@ -38,7 +42,8 @@ auto-pay with a wallet signature.
 5. Get a test wallet in one click, or connect an existing wallet. Either
    is topped up automatically to 10001 test TUSD once a day, no button and
    no signature needed to receive. Create your own group with a short
-   2 minute period, fund it, and watch it pay itself.
+   2 minute period, fund it, and watch it pay itself. Auto-pay is on
+   for your own group.
 
 ## What is working, proven on Fiber testnet
 
@@ -107,10 +112,11 @@ The Raba node address on CKB testnet is
   once per period, missed periods oldest first, held shares, owed money that
   the employer cannot withdraw, free balance withdrawal only, people changes
   only between paydays, close with started paydays still running, and
-  two-step employer handover, and the auto-payner that checks due
-  groups every second. It pays through a local Fiber node (fnn) JSON-RPC
-  endpoint. 64 tests cover the rules, including auto-pay, auto top-up,
-  demo history pruning and concurrent runs.
+  two-step employer handover, and the auto-pay runner that checks due
+  groups every few seconds. It pays through a local Fiber node (fnn)
+  JSON-RPC endpoint. Tests cover the rules, including auto-pay, the
+  manual demo, auto top-up, demo history pruning, storage failures
+  and concurrent runs.
 - `web/` is the app: home with the live group, create group, group page with
   employer panel with auto-pay toggle and payslips, My Groups with
   countdowns, auto-pay state, owed periods and free balance covers,
@@ -207,12 +213,15 @@ already answers:
    channel holds, then waits for ChannelReady.
 5. Keeps the demo crew group funded through the service API: four
    people at 1.20, 0.95, 0.80 and 0.55, a 0.05 payday tip, a
-   5 second period, funded for 1,001 paydays (3,553.55), which the
-   10,000 TUSD channel can always pay. Every person pays to the
-   demo crew node, so keysend settles for real, in parallel so a
-   payday lands inside its 5 seconds. The bootstrap rechecks every
-   minute and stays ready through a routine recheck, so auto-pay
-   never pauses for it; only a real node or channel failure drops
+   2 minute countdown with auto-pay off, funded for 1,001 paydays
+   (3,553.55), which the 10,000 TUSD channel can always pay. Every
+   person pays to the demo crew node, so keysend settles for real
+   when someone presses Run payday. The demo used to pay itself
+   every 5 seconds, about 17,000 paydays a day, which starved the
+   small hosted instance until health checks timed out. The
+   bootstrap rechecks every 5 minutes once ready, lightly when the
+   demo is healthy, and stays ready through a routine recheck, so
+   auto-pay never pauses for it; only a real node or channel failure drops
    health back to bootstrapping. On each recheck: it tops the group back up to 1,000 paydays of runway
    before it drops below 800, opening a fresh channel first when
    the old one cannot cover the top-up, and it closes and reseeds a
@@ -221,8 +230,9 @@ already answers:
    bounded: the last 50 payslips and 10 runs in full, older demo
    paydays totalled into single ledger lines so proof totals still
    add up, and the UI shows the last 5 demo paydays only. User
-   groups are never pruned. A late visitor always finds a live
-   group with payday due in seconds.
+   groups are never pruned. A visitor finds the demo due and ready
+   to run, or counting down to the next due time after a run.
+   However long it waits, only one demo payday is ever due.
 
 Free hosting spins down when idle and its filesystem is ephemeral,
 so a cold wake takes a few minutes to fund and open the channel, and
@@ -241,8 +251,10 @@ SQL editor (or the management API) for the project that will hold Raba
 state. It creates the service-only `raba_state` table with row level
 security on, no policies, and no anon or authenticated grants. Then set
 `RABA_SUPABASE_URL` and `RABA_SUPABASE_SERVICE_ROLE_KEY` on the host
-only. The service upserts its API data there on every save and flushes
-before answering a change. Wallet TUSD balance is not stored there as
+only. The service saves its API data there on every change. A failed
+save is logged and retried with backoff, keeping the latest state
+pending, and never crashes or hangs the service: health and reads
+answer without waiting on storage. Wallet TUSD balance is not stored there as
 truth, it is read live from CKB testnet on every wallet request.
 
 To deploy: create the service from `render.yaml` on Render, set the
@@ -257,12 +269,13 @@ the Render service, with no serverless functions.
 
 - 1 to 100 people per group, your own period from 60 seconds to 366 days,
   payday tip 0 to 10 in the group asset: TUSD in the live demo, RUSD when
-  it returns. The 5 second period is the live demo only.
-- Payday runs automatically by default, checked every second, tip to the
-  Raba auto-pay. Anyone can also run a due payday manually and earn
-  the tip. Employer can pause auto-pay with a signature. Each person is
-  paid exactly once per period, in order. Missed periods are paid oldest
-  first.
+  it returns. The demo counts down 2 minutes with auto-pay off.
+- Payday runs automatically by default on your own group, checked every
+  few seconds, tip to the Raba auto-pay. Anyone can also run a due
+  payday manually and earn the tip. Employer can pause auto-pay with a
+  signature. Each person is paid exactly once per period, in order.
+  Missed periods are paid oldest first. The demo never piles up more
+  than one due payday, and its next countdown starts when it is run.
 - A failed share is held for that person only to collect. Everyone else is
   still paid.
 - Owed money for a started period cannot be withdrawn. Only free balance

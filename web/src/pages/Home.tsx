@@ -44,9 +44,11 @@ export default function Home() {
 
   React.useEffect(() => {
     load().catch(() => setMessage({ kind: "plain", text: "The group could not be loaded. Reload the page to try again." }));
-    // Poll so an automatic payday appears on its own when the
-    // countdown lands, payslips included, with no reload.
-    const timer = setInterval(() => void load().catch(() => undefined), 1_000);
+    // Poll every few seconds so a payday run by someone else, or an
+    // automatic payday on your own group, appears with no reload.
+    // The countdown itself ticks on this page. Polling every second
+    // hammered the small hosted service for no gain.
+    const timer = setInterval(() => void load().catch(() => undefined), 5_000);
     return () => clearInterval(timer);
   }, [load]);
 
@@ -77,9 +79,10 @@ export default function Home() {
 
   const lastPeriod = payslips.length ? Math.max(...payslips.map((s) => s.periodIndex)) : 0;
   const lastSlips = orderPayslips(payslips.filter((s) => s.periodIndex === lastPeriod && s.status !== "claimed"), group?.people.map((person) => person.id) ?? []);
-  // Due means a started payday is unpaid. The countdown itself
-  // always ticks toward the next boundary, so it never sticks.
+  // Due means a started payday is unpaid. With auto-pay off, like
+  // the demo, it waits there until someone presses Run payday.
   const due = group ? group.owedPeriods > 0 && group.status === "open" : false;
+  const isDemo = group?.name === "Demo crew";
 
   return (
     <main>
@@ -95,9 +98,10 @@ export default function Home() {
               <span className="text-pine">runs itself.</span>
             </h1>
             <p className="mt-3 max-w-md text-base leading-relaxed text-pine-ink/75 sm:mt-5 sm:text-lg">
-              Put your group and their amounts in once. Put money in. Payday runs automatically when the
-              countdown lands, everyone paid once, in order, with a receipt to prove it. Anyone can
-              also press Run payday and earn the payday tip.
+              Put your group and their amounts in once. Put money in. Your group pays itself when the
+              countdown lands, everyone paid once, in order, with a receipt to prove it. The demo group
+              beside this has auto-pay off, so try it yourself: press Run payday when it is due and earn
+              the payday tip.
             </p>
             <div className="mt-5 flex flex-wrap gap-2.5 sm:mt-7 sm:gap-3">
               {wallet.address ? (
@@ -140,7 +144,7 @@ export default function Home() {
             <dl className="mt-6 grid grid-cols-3 gap-px border-2 border-pine-ink bg-pine-ink sm:mt-10">
               {[
                 ["1 to 100", "people per group"],
-                ["5 sec", "demo payday"],
+                ["2 min", "demo countdown, you press Run"],
                 ["Once", "never paid twice"],
               ].map(([v, k]) => (
                 <div key={k} className="bg-cream px-3 py-3">
@@ -174,12 +178,14 @@ export default function Home() {
                       {due && group.autoRun
                         ? "Paying now, next payday in"
                         : due
-                          ? "Payday is due, next payday in"
+                          ? "Payday is due. It waits for you"
                           : "Next payday in"}
                     </p>
-                    <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big />
+                    <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big waiting={due && !group.autoRun} />
                     <p className="mt-1 text-[13px] font-semibold text-cream/75">
-                      Next payday {new Date(group.nextPaydayAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                      {due && !group.autoRun
+                        ? "Auto-pay is off, so nothing pays until you press Run payday."
+                        : `Next payday ${new Date(group.nextPaydayAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`}
                     </p>
                   </div>
                   <div className="text-left sm:text-right">
@@ -191,8 +197,8 @@ export default function Home() {
                       {rusd(group.balanceCents)} {ASSET} in the group
                     </p>
                     <p className="mt-1 text-sm font-bold text-cream/85">
-                      Auto-pay {group.autoRun ? "on" : "off"}
-                      {group.owedPeriods > 0 ? ` · ${group.owedPeriods} payday${group.owedPeriods === 1 ? "" : "s"} waiting` : ""}
+                      {isDemo ? "Auto-pay off for the demo, try it yourself" : `Auto-pay ${group.autoRun ? "on" : "off"}`}
+                      {group.owedPeriods > 0 ? ` · ${group.owedPeriods} payday waiting` : ""}
                     </p>
                   </div>
                 </div>
@@ -227,7 +233,9 @@ export default function Home() {
                   <p className="text-sm leading-snug text-cream/75">
                     {group.autoRun
                       ? "Auto-pay is on, payday pays itself. Anyone can also press Run payday for the tip"
-                      : "Auto-pay is off. Anyone can press Run payday"}{" "}
+                      : isDemo
+                        ? "Auto-pay off for the demo, try it yourself. When the countdown lands it waits for you. Press Run payday and earn the tip"
+                        : "Auto-pay is off. Anyone can press Run payday for the tip"}{" "}
                     {rusd(group.runnerTipCents)} {ASSET}.
                     {!wallet.address && " No wallet needed to look around."}
                   </p>
@@ -254,7 +262,7 @@ export default function Home() {
           <div className="box flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <h2 className="text-[15px] font-extrabold uppercase tracking-[0.04em] text-pine-ink">
               Last payday #{lastPeriod}, receipt by receipt
-              {group?.name === "Demo crew" ? " · demo pays every 5 seconds, last 5 paydays on the group page" : ""}
+              {group?.name === "Demo crew" ? " · demo counts down 2 minutes, last 5 paydays on the group page" : ""}
             </h2>
             <button
               onClick={() => group && go(`/proof/${group.id}`)}
@@ -276,7 +284,7 @@ export default function Home() {
           {[
             ["1. Set the group", "Names, wallet addresses, amounts, and how often payday lands. Two minutes or two weeks, your call."],
             ["2. Put money in once", "Money for the next payday is set aside. Money that could not be sent stays safe. Only spare money can come back out."],
-            ["3. Payday runs itself", "Auto-pay pays everyone once, in order, when the time lands. Anyone can also press Run payday for the tip. A second press is refused. Receipts prove the rest."],
+            ["3. Payday runs itself", "Your group pays everyone once, in order, when the time lands. The demo waits for you to press Run payday. A second press is refused. Receipts prove the rest."],
           ].map(([title, body]) => (
             <article key={title} className="box">
               <h3 className="box-head text-pine-ink">{title}</h3>

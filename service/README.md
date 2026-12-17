@@ -60,15 +60,19 @@ its own keys and this service only talks to its local RPC.
   Fiber node pubkey and/or a CKB testnet address (an invoice string can be
   stored too), and an amount per period. No duplicates, no zero amounts.
 - Payday repeats every period, starting at the first payday time. User
-  groups run from 60 seconds to 366 days. The hosted demo group pays
-  every 5 seconds and can only be seeded by the service over loopback.
-  The payday tip is 0 to 10 in the group asset, TUSD in the live demo.
-- Auto-pay checks due groups every second and runs them, tip to the Raba
-  auto-pay, catching up missed periods oldest first. Anyone can
-  also run payday manually once a period is due, named by wallet address
-  string, and earns the tip. Each person is paid exactly once per period.
-  User groups pay in stored order. Demo people are paid in parallel over
-  the demo channel so a payday lands inside its 5 seconds. Payslip order
+  groups run from 60 seconds to 366 days. The hosted demo group counts
+  down 2 minutes with auto-pay off, then waits until someone presses
+  Run payday. It can only be seeded by the service over loopback, and
+  auto-pay cannot be turned on for it. However long it waits, only one
+  demo payday is ever due, and the next countdown starts when it is
+  run. The payday tip is 0 to 10 in the group asset, TUSD in the live
+  demo.
+- Auto-pay checks due groups every few seconds and runs the ones with
+  auto-pay on, tip to the Raba auto-pay, catching up missed periods
+  oldest first. Your own group starts with auto-pay on and the owner
+  can pause it. Anyone can also run payday manually once a period is
+  due, named by wallet address string, and earns the tip. Each person
+  is paid exactly once per period, in stored order. Payslip order
   never changes.
 - The period counter advances and is saved before any payment is
   attempted, so a second run for the same period is refused with a plain
@@ -210,7 +214,7 @@ period too short and too long, tip too large, duplicate person, zero
 amount), tip paid to the runner, tip failure held for the runner with no
 double pay, concurrent runs and collects paying once, auto top-up to
 10001 once a day with only the difference sent, legacy record migration,
-the 5 second demo period with the 60 second user floor, demo history
+the 2 minute manual demo with the 60 second user floor, demo history
 pruning with proof totals intact, proof totals and ours
 marking, state surviving a restart through SQLite and through the persistent Supabase store, on-chain wallet balance reads with the spent ledger refusing double counting, the Fiber rail request
 shapes and polling against a fake node, and the full flow over HTTP.

@@ -89,8 +89,13 @@ console.log(
 const service = new RabaService({ rail, store, treasury });
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
-    void service
-      .flushPersistence()
+    // One last save attempt, briefly. A storage failure here must
+    // not hang shutdown: the pending state retries on next boot
+    // only if it landed, and groups already saved stay saved.
+    void Promise.race([
+      service.flushPersistence(true),
+      new Promise<void>((resolve) => setTimeout(resolve, 3_000)),
+    ])
       .catch(() => undefined)
       .finally(() => process.exit(0));
   });
@@ -105,13 +110,14 @@ server.listen(port, () => {
   if (staticDir) console.log(`Serving the web app from ${staticDir}.`);
 });
 
-// Automatic payday runner: check due groups every second and run
-// them, so the 5 second demo payday lands on time and missed
-// periods catch up oldest first. Manual Run payday stays available
-// for anyone and earns that runner the tip.
-// RABA_AUTO_PAY_INTERVAL_MS overrides the second for local checks;
+// Automatic payday runner: check due groups every few seconds and
+// run the ones with auto-pay on, missed periods oldest first. The
+// demo group is never run here, auto-pay stays off for the demo and
+// it waits for a person to press Run payday. Manual Run payday
+// stays available for anyone and earns that runner the tip.
+// RABA_AUTO_PAY_INTERVAL_MS overrides the gap for local checks;
 // 0 turns the checker off.
-const autoIntervalMs = Number(process.env.RABA_AUTO_PAY_INTERVAL_MS ?? process.env.RABA_AUTO_RUN_INTERVAL_MS ?? 1_000);
+const autoIntervalMs = Number(process.env.RABA_AUTO_PAY_INTERVAL_MS ?? process.env.RABA_AUTO_RUN_INTERVAL_MS ?? 5_000);
 if (autoIntervalMs > 0) {
   let autoRunning = false;
   const tick = async () => {
@@ -127,7 +133,9 @@ if (autoIntervalMs > 0) {
     autoRunning = true;
     try {
       const results = await service.autoRunDue();
-      await service.flushPersistence();
+      // Save only when something ran. Flushing on every tick made
+      // health and reads queue behind storage writes.
+      if (results.length > 0) await service.flushPersistence();
       for (const result of results) {
         console.log(
           `Auto-pay payday: group ${result.view.group.name}, period ${result.run.period + 1}, ${result.run.paidCount} paid, ${result.run.heldCount} held.`,
@@ -135,7 +143,7 @@ if (autoIntervalMs > 0) {
       }
     } catch (error) {
       console.log(
-        `Auto-pay check failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        `Auto-pay check failed, will check again: ${error instanceof Error ? error.message : "unknown error"}`,
       );
     } finally {
       autoRunning = false;
