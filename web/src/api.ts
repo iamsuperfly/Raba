@@ -262,6 +262,21 @@ const centsToBaseUnits = (cents: number): string =>
   (BigInt(Math.round(cents)) * BASE_UNITS_PER_CENT).toString();
 
 /*
+  Amounts inside a signed message must match the service exactly.
+  The service writes whole amounts with no decimal places, 80 not
+  80.00, and trims trailing zeros, 1.5 not 1.50. Signing the
+  two-decimal display form made every whole amount fail approval.
+*/
+const signedAmount = (cents: number): string => {
+  const whole = Math.trunc(Math.abs(cents) / 100);
+  const part = Math.abs(Math.round(cents)) % 100;
+  const sign = cents < 0 ? "-" : "";
+  if (part === 0) return `${sign}${whole}`;
+  const fraction = String(part).padStart(2, "0").replace(/0+$/, "");
+  return `${sign}${whole}.${fraction}`;
+};
+
+/*
   Base units to cents. Amounts the web app creates are always whole cents,
   so this is exact for them. A sub-cent amount written by another client is
   truncated toward zero for display, and the proof check below still
@@ -991,8 +1006,8 @@ export const api = {
           `Name: ${input.name}`,
           `Payday every: ${input.periodSeconds} seconds`,
           `First payday: ${firstPaydayAt}`,
-          `Payday tip: ${(input.runnerTipCents / 100).toFixed(2)} ${ASSET}`,
-          `People: ${peoplePayload.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${(Number(BigInt(person.amountBaseUnits) / 1000000n) / 100).toFixed(2)} ${ASSET}`).join(";")}`,
+          `Payday tip: ${signedAmount(input.runnerTipCents)} ${ASSET}`,
+          `People: ${peoplePayload.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${signedAmount(Number(BigInt(person.amountBaseUnits) / 1000000n))} ${ASSET}`).join(";")}`,
         ]);
         const body = await request<{ group: ServiceGroup }>("/groups", {
           method: "POST",
@@ -1021,7 +1036,7 @@ export const api = {
             body: JSON.stringify({
               auth: await signedAuth(sign, "add-money", actorAddress, [
                 `Group: ${id}`,
-                `Amount: ${(amountCents / 100).toFixed(2)} ${ASSET}`,
+                `Amount: ${signedAmount(amountCents)} ${ASSET}`,
               ]),
               from: actorAddress || "web funder",
               amountBaseUnits: centsToBaseUnits(amountCents),
@@ -1044,7 +1059,7 @@ export const api = {
             body: JSON.stringify({
               auth: await signedAuth(sign, "take-spare-money-out", actorAddress, [
                 `Group: ${id}`,
-                `Amount: ${(amountCents / 100).toFixed(2)} ${ASSET}`,
+                `Amount: ${signedAmount(amountCents)} ${ASSET}`,
               ]),
               amountBaseUnits: centsToBaseUnits(amountCents),
             }),
@@ -1071,7 +1086,7 @@ export const api = {
             body: JSON.stringify({
               auth: await signedAuth(sign, "add-person", actorAddress, [
                 `Group: ${id}`,
-                `Person: ${person.name}|${personFields(person.name, person.address).ckbAddress ?? personFields(person.name, person.address).payeeNodePubkey ?? personFields(person.name, person.address).invoice ?? ""}|${(person.amountCents / 100).toFixed(2)} ${ASSET}`,
+                `Person: ${person.name}|${personFields(person.name, person.address).ckbAddress ?? personFields(person.name, person.address).payeeNodePubkey ?? personFields(person.name, person.address).invoice ?? ""}|${signedAmount(person.amountCents)} ${ASSET}`,
               ]),
               ...personFields(person.name, person.address),
               amountBaseUnits: centsToBaseUnits(person.amountCents),
@@ -1117,7 +1132,7 @@ export const api = {
                 `Person: ${personId}`,
                 `Name: ${patch.name ?? ""}`,
                 `Address: ${fields.ckbAddress ?? fields.payeeNodePubkey ?? fields.invoice ?? ""}`,
-                `Amount: ${patch.amountCents !== undefined ? `${(patch.amountCents / 100).toFixed(2)} ${ASSET}` : ""}`,
+                `Amount: ${patch.amountCents !== undefined ? `${signedAmount(patch.amountCents)} ${ASSET}` : ""}`,
               ]),
               ...fields,
               name: patch.name,

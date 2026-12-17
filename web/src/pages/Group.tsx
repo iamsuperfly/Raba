@@ -284,7 +284,7 @@ export default function GroupPage({ id }: { id: string }) {
               ? "This wallet owns this group."
               : wallet.address
                 ? "This wallet does not own this group, so it cannot change it."
-                : "Get a test wallet or connect the group owner wallet (JoyID Passkey, MetaMask or SubWallet) to add money, take spare money out, or change this group. Group owner actions need wallet approval. Anyone can still press Run payday."}
+                : "Get a test wallet or connect the group owner wallet (JoyID Passkey, MetaMask or SubWallet) to add money, take spare money out, or change this group. A test wallet signs by itself, a connected wallet asks you to approve. Anyone can still press Run payday."}
           </p>
 
           <div className="mt-7 grid gap-8 md:grid-cols-2">
@@ -348,7 +348,7 @@ export default function GroupPage({ id }: { id: string }) {
                   </PrimaryButton>
                 </div>
               )}
-              <Field label="Add money to the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the payday tip. This comes from your wallet balance, minus money already put into groups. Your wallet approves it.`}>
+              <Field label="Add money to the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the payday tip. This comes from your wallet balance, minus money already put into groups. A test wallet signs by itself, a connected wallet asks you to approve.`}>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
                     <input className={`${inputCls} pr-14 font-mono`} value={fundAmt} onChange={(e) => setFundAmt(e.target.value)} placeholder="0.00" inputMode="decimal" />

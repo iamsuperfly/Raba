@@ -63,15 +63,17 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         </p>
         <p>
           Name the group, add each person with a name, wallet address and amount. Choose how
-          often payday happens, when the first payday is, and the payday tip. Your wallet
-          approves creating the group. Then add money from your wallet balance. My Groups shows
+          often payday happens, when the first payday is, and the payday tip. A test wallet
+          signs by itself with no prompt. A connected wallet asks you to approve. Then add
+          money from your wallet balance. My Groups shows
           the countdown, auto-pay on or off, paydays waiting, and how many future paydays the
           money left can cover.
         </p>
         <p>
           The demo group needs no wallet and is separate from your wallet money. Every page can
           be read with no wallet. Creating a group, adding money, taking spare money out and
-          collecting waiting money all need wallet approval. If the group does not hold enough,
+          collecting waiting money are checked against your wallet. A test wallet signs by
+          itself, a connected wallet asks you to approve. If the group does not hold enough,
           money waits safely until the owner adds more. Raba never takes money from your wallet
           by itself.
         </p>

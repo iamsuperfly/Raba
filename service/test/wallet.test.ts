@@ -262,3 +262,93 @@ test("wallet balance reads on chain, spent ledger stops double counting", async 
     /minus TUSD already put into groups/,
   );
 });
+
+test("browser test wallet signs whole amounts for create and fund", async () => {
+  // Regression 17 Dec 2026: the web app signed 80.00 while the
+  // service rebuilt 80, so a browser test wallet could never create
+  // a group with whole amounts. Sign exactly as the web app now
+  // does, with a real CCC private key signer, through HTTP.
+  const { ccc } = await import("@ckb-ccc/core");
+  const client = new ccc.ClientPublicTestnet();
+  const signer = new ccc.SignerCkbPrivateKey(
+    client,
+    "0x0000000000000000000000000000000000000000000000000000000000000001",
+  );
+  const owner = await signer.getRecommendedAddress();
+  const payeeSigner = new ccc.SignerCkbPrivateKey(
+    client,
+    "0x0000000000000000000000000000000000000000000000000000000000000002",
+  );
+  const payee = await payeeSigner.getRecommendedAddress();
+  const payee2Signer = new ccc.SignerCkbPrivateKey(
+    client,
+    "0x0000000000000000000000000000000000000000000000000000000000000003",
+  );
+  const payee2 = await payee2Signer.getRecommendedAddress();
+  const ctx = setup();
+  await ctx.service.autoTopUp(owner);
+  const server = createHttpServer(ctx.service, {
+    asset: { symbol: "TUSD", decimals: 8, note: "test", network: "testnet" },
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const sign = async (action: string, details: string[]) => {
+    const issuedAt = Date.now();
+    const signed = await signer.signMessage(
+      actionMessage(action, owner, details, issuedAt),
+    );
+    return {
+      issuedAt,
+      signature: {
+        signature: signed.signature,
+        identity: signed.identity,
+        signType: signed.signType,
+      },
+    };
+  };
+  try {
+    const firstPaydayAt = T0 + 120_000;
+    const create = await fetch(`${base}/groups`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Video crew",
+        employer: owner,
+        people: [
+          { name: "Excesspips", ckbAddress: payee, amountBaseUnits: (80n * RUSD).toString() },
+          { name: "Damian", ckbAddress: payee2, amountBaseUnits: (55n * RUSD).toString() },
+        ],
+        periodSeconds: 3600,
+        firstPaydayAt,
+        runnerTipBaseUnits: (RUSD / 20n).toString(),
+        auth: await sign("create-group", [
+          "Name: Video crew",
+          "Payday every: 3600 seconds",
+          `First payday: ${firstPaydayAt}`,
+          "Payday tip: 0.05 TUSD",
+          `People: Excesspips|${payee}|80 TUSD;Damian|${payee2}|55 TUSD`,
+        ]),
+      }),
+    });
+    assert.equal(create.status, 201, await create.clone().text());
+    const created = (await create.json()) as Record<string, any>;
+    assert.equal(created.group.autoRun, true);
+    const fund = await fetch(`${base}/groups/${created.group.id}/fund`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        from: owner,
+        amountBaseUnits: (500n * RUSD).toString(),
+        auth: await sign("add-money", [
+          `Group: ${created.group.id}`,
+          "Amount: 500 TUSD",
+        ]),
+      }),
+    });
+    assert.equal(fund.status, 200, await fund.clone().text());
+    const funded = (await fund.json()) as Record<string, any>;
+    assert.equal(funded.group.balanceRUSD, "500");
+  } finally {
+    server.close();
+  }
+});
