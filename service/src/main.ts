@@ -116,6 +116,14 @@ if (autoIntervalMs > 0) {
   let autoRunning = false;
   const tick = async () => {
     if (autoRunning) return;
+    // Never run paydays before the hosted bootstrap has nodes and a
+    // ready channel. On a restart the persisted demo is due at once,
+    // and hammering a channel that is not open yet starves the small
+    // hosted instance until health checks fail and it is replaced,
+    // which restarts bootstrap and loops. Health still answers while
+    // bootstrapping; paydays start when bootstrap says ready.
+    const bootstrap = bootstrapStatus();
+    if (bootstrap.state !== "ready" && bootstrap.state !== "local") return;
     autoRunning = true;
     try {
       const results = await service.autoRunDue();
