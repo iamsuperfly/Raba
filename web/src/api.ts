@@ -783,6 +783,19 @@ function mapWallet(w: ServiceWallet): WalletInfo {
 }
 
 export const api = {
+  // Is the demo channel ready to pay? While the hosted demo warms
+  // up after a restart, Run payday stays off so nobody creates
+  // WAITING receipts that cannot be sent yet. Offline demo data is
+  // always ready, it is only for trying the page.
+  demoReady: (): Promise<boolean> =>
+    call(
+      async () => {
+        const body = await request<{ ready: boolean }>("/health");
+        return body.ready;
+      },
+      () => true,
+    ),
+
   walletInfo: (address: string): Promise<{ wallet: WalletInfo }> =>
     call(
       async () => {

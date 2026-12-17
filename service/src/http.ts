@@ -297,6 +297,23 @@ export function createHttpServer(
       markUsed: (hash) => service.markSignatureUsed(hash),
     });
   };
+  // Manual demo payday must wait for the same ready channel auto-pay
+  // waits for. On a restart the saved demo is due at once while the
+  // nodes and channel are still warming up, and pressing Run payday
+  // then held every person with WAITING receipts stuck on the home
+  // page (17 Dec 2026). Refuse plainly instead: nothing is paid,
+  // nothing is held, the due payday stays due. Your own groups pay
+  // from your wallet balance, not the demo channel, so they are
+  // never gated by this.
+  const assertDemoReady = (groupId: string) => {
+    const bootstrap = bootstrapStatus();
+    if (bootstrap.state === "ready" || bootstrap.state === "local") return;
+    if (service.getGroup(groupId).group.name !== "Demo crew") return;
+    throw new DomainError(
+      "The demo is warming up. Payday will be ready in a few minutes. Nothing has been paid or held, and this payday stays due.",
+      409,
+    );
+  };
   const guardEmployer = async (
     request: IncomingMessage,
     action: string,
@@ -627,6 +644,7 @@ export function createHttpServer(
         }
       }
       if (action === "send-waiting-money" && method === "POST") {
+        assertDemoReady(groupId);
         await guardEmployer(request, "send-waiting-money", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
         const paid = await service.payHeld(groupId, employerOf(request, body));
         return await reply(response, 200, {
@@ -641,6 +659,7 @@ export function createHttpServer(
         return await reply(response, 200, { group: groupJson(view) });
       }
       if (action === "run" && method === "POST") {
+        assertDemoReady(groupId);
         const result = await service.runPayday(
           groupId,
           text(body, "runner") ?? "",
@@ -653,6 +672,7 @@ export function createHttpServer(
         });
       }
       if (action === "collect-waiting-money" && method === "POST") {
+        assertDemoReady(groupId);
         const collector = text(body, "collector") ?? "";
         if (collector.startsWith("ckt1")) {
           await signed("collect-waiting-money", collector, [`Group: ${groupId}`, `Receipt: ${text(body, "payslipId") ?? ""}`], body);

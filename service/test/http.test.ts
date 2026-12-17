@@ -7,9 +7,12 @@ import { formatRusd, parseRusd } from "../src/money.ts";
 import { FakeRail } from "../src/rail.ts";
 import { MemoryStore } from "../src/store.ts";
 
-async function withServer(run: (base: string) => Promise<void>) {
+async function withServer(
+  run: (base: string) => Promise<void>,
+  options: Parameters<typeof createHttpServer>[1] = {},
+) {
   const service = new RabaService({ rail: new FakeRail(), store: new MemoryStore() });
-  const server = createHttpServer(service);
+  const server = createHttpServer(service, options);
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const port = (server.address() as AddressInfo).port;
   try {
@@ -137,4 +140,58 @@ test("HTTP validation and employer checks return plain errors", async () => {
     });
     assert.equal(accepted.json.group.employer, "ckt1new");
   });
+});
+
+test("demo run is refused while warming up, own group is not gated", async () => {
+  await withServer(
+    async (base) => {
+      const demo = await call(base, "POST", "/groups", {
+        name: "Demo crew",
+        employer: "ckt1payer",
+        periodSeconds: 120,
+        firstPaydayAt: Date.now() - 1000,
+        runnerTipRUSD: "0.05",
+        people: [{ name: "Ada", payeeNodePubkey: "02aa", amountRUSD: "1.20" }],
+      });
+      const demoId = demo.json.group.id as string;
+      await call(base, "POST", `/groups/${demoId}/fund`, {
+        from: "ckt1payer",
+        amountRUSD: "10",
+      });
+      const refused = await call(base, "POST", `/groups/${demoId}/run`, {
+        runner: "someone else",
+      });
+      assert.equal(refused.status, 409);
+      assert.match(refused.json.error, /demo is warming up/);
+      const after = await call(base, "GET", `/groups/${demoId}`);
+      assert.equal(after.json.group.processedPeriods, 0);
+      assert.equal(after.json.group.totalHeldRUSD, "0");
+      assert.equal(after.json.group.unpaidStartedPeriods, 1);
+
+      const own = await call(base, "POST", "/groups", {
+        name: "Studio crew",
+        employer: "ckt1employer",
+        periodSeconds: 3600,
+        firstPaydayAt: Date.now() - 1000,
+        runnerTipRUSD: "0.05",
+        people: [{ name: "Ada", ckbAddress: "ckt1ada", amountRUSD: "2" }],
+      });
+      const ownId = own.json.group.id as string;
+      await call(base, "POST", `/groups/${ownId}/fund`, {
+        from: "anyone",
+        amountRUSD: "10",
+      });
+      const ran = await call(base, "POST", `/groups/${ownId}/run`, {
+        runner: "ckt1runner",
+      });
+      assert.equal(ran.status, 200);
+      assert.equal(ran.json.run.paidCount, 1);
+    },
+    {
+      bootstrapStatus: () => ({
+        state: "bootstrapping",
+        detail: "Demo is starting.",
+      }),
+    },
+  );
 });

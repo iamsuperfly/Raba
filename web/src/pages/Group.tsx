@@ -14,6 +14,7 @@ export default function GroupPage({ id }: { id: string }) {
   const [busy, setBusy] = React.useState(false);
   const [slipTab, setSlipTab] = React.useState<"all" | "mine">("all");
   const [justRan, setJustRan] = React.useState(false);
+  const [demoReady, setDemoReady] = React.useState(true);
 
   const [fundAmt, setFundAmt] = React.useState("");
   const [withdrawAmt, setWithdrawAmt] = React.useState("");
@@ -24,6 +25,7 @@ export default function GroupPage({ id }: { id: string }) {
   const [handoverTo, setHandoverTo] = React.useState("");
 
   const load = React.useCallback(async () => {
+    void api.demoReady().then(setDemoReady).catch(() => undefined);
     const detail = await api.getGroup(id);
     setGroup(detail.group);
     setPayslips(detail.payslips);
@@ -70,6 +72,7 @@ export default function GroupPage({ id }: { id: string }) {
   // the demo, it waits there until someone presses Run payday.
   const due = group.owedPeriods > 0 && group.status === "open";
   const isDemo = group.name === "Demo crew";
+  const warmingUp = isDemo && !demoReady;
   const mySlips = wallet.address ? payslips.filter((s) => s.address === wallet.address) : [];
   const shownSlips = slipTab === "mine" ? mySlips : payslips;
 
@@ -132,15 +135,17 @@ export default function GroupPage({ id }: { id: string }) {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
               <button
                 onClick={run}
-                disabled={busy || group.status === "closed" || !due}
+                disabled={busy || group.status === "closed" || !due || warmingUp}
                 className="press rounded-none bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-50"
               >
-                {busy ? "Working..." : due ? "Run payday" : "Not due yet"}
+                {busy ? "Working..." : warmingUp ? "Demo warming up" : due ? "Run payday" : "Not due yet"}
               </button>
               <p className="max-w-[240px] text-sm leading-snug text-cream/75">
                 {group.autoRun
                   ? `Auto-pay pays itself, tip ${rusd(group.runnerTipCents)} ${ASSET} to the Raba auto-pay. Pressing Run payday earns you the tip.`
-                  : isDemo
+                  : warmingUp
+                    ? "The demo is warming up after a restart. Nothing is paid or held until it is ready."
+                    : isDemo
                     ? `Auto-pay off for the demo, try it yourself. Press Run payday when due and earn the ${rusd(group.runnerTipCents)} ${ASSET} tip.`
                     : `Auto-pay off. Payday tip ${rusd(group.runnerTipCents)} ${ASSET} goes to whoever presses Run payday.`}
               </p>

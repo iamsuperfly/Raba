@@ -12,8 +12,10 @@ export default function Home() {
   const [message, setMessage] = React.useState<{ kind: "good" | "plain"; text: string } | null>(null);
   const [running, setRunning] = React.useState(false);
   const [justRan, setJustRan] = React.useState(false);
+  const [demoReady, setDemoReady] = React.useState(true);
 
   const load = React.useCallback(async () => {
+    void api.demoReady().then(setDemoReady).catch(() => undefined);
     const { groups } = await api.listGroups();
     if (groups.length === 0) return;
     // Feature the healthiest open group: most runway first, newest
@@ -83,6 +85,7 @@ export default function Home() {
   // the demo, it waits there until someone presses Run payday.
   const due = group ? group.owedPeriods > 0 && group.status === "open" : false;
   const isDemo = group?.name === "Demo crew";
+  const warmingUp = isDemo && !demoReady;
 
   return (
     <main>
@@ -180,7 +183,9 @@ export default function Home() {
                     </p>
                     <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big waiting={due && !group.autoRun} />
                     <p className="mt-1 text-[13px] font-semibold text-cream/75">
-                      {due && !group.autoRun
+                      {warmingUp
+                        ? "The demo is warming up. Payday will be ready in a few minutes."
+                        : due && !group.autoRun
                         ? "Auto-pay is off, so nothing pays until you press Run payday."
                         : `Next payday ${new Date(group.nextPaydayAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`}
                     </p>
@@ -222,15 +227,17 @@ export default function Home() {
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                   <button
                     onClick={run}
-                    disabled={running || !due}
+                    disabled={running || !due || warmingUp}
                     className="press shrink-0 whitespace-nowrap rounded-none bg-cream px-5 py-2.5 text-[15px] font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-60 sm:px-6"
                   >
-                    {running ? "Running payday..." : due ? "Run payday" : "Not due yet"}
+                    {running ? "Running payday..." : warmingUp ? "Demo warming up" : due ? "Run payday" : "Not due yet"}
                   </button>
                   <p className="text-sm leading-snug text-cream/75">
                     {group.autoRun
                       ? "Auto-pay is on, payday pays itself. Anyone can also press Run payday for the tip"
-                      : isDemo
+                      : warmingUp
+                        ? "The demo is warming up after a restart. Nothing is paid or held until it is ready"
+                        : isDemo
                         ? "Auto-pay off for the demo. Press Run payday and earn the tip"
                         : "Auto-pay is off. Anyone can press Run payday for the tip"}{" "}
                     {rusd(group.runnerTipCents)} {ASSET}.
