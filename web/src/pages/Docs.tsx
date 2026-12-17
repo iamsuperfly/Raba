@@ -147,7 +147,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
   },
   {
     id: "limits",
-    title: "Limits, plainly",
+    title: "Limits",
     body: (
       <ul>
         <li>Not audited. This is hackathon software on a test network. Do not treat it as safe for real money.</li>
@@ -161,7 +161,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
   },
   {
     id: "technical",
-    title: "Technical notes",
+    title: "For judges and builders",
     body: (
       <>
         <p>
@@ -186,47 +186,51 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
 export default function Docs() {
   return (
     <main className="ledger-bg">
-      <div className="mx-auto max-w-[1240px] px-4 py-12 lg:py-8">
-        <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Docs</p>
-        <h1 className="mt-3 max-w-3xl font-display text-5xl font-black uppercase tracking-tight text-pine-ink sm:text-6xl">
-          Plain words. <span className="italic text-pine">No fine print games.</span>
+      <div className="mx-auto max-w-[1240px] px-3 py-4 sm:px-4 sm:py-5">
+        <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-pine">Docs</p>
+        <h1 className="mt-1 font-display text-[28px] font-black uppercase leading-none tracking-tight text-pine-ink sm:text-4xl">
+          How Raba <span className="text-pine">works</span>
         </h1>
+        <p className="mt-2 text-[15px] text-pine-ink/75">
+          Start with the two minute path below. Everything else on this page explains the same
+          thing in full.
+        </p>
 
-        <section className="dark-ledger mt-10 rounded-none bg-pine p-6 text-cream sm:p-8" aria-labelledby="judge-h">
-          <h2 id="judge-h" className="font-display text-3xl font-black uppercase sm:text-4xl">
+        <section className="dark-ledger mt-4 rounded-none bg-pine p-4 text-cream sm:p-5" aria-labelledby="judge-h">
+          <h2 id="judge-h" className="font-display text-2xl font-black uppercase">
             The two minute path
           </h2>
-          <ol className="stagger mt-5 grid gap-4 md:grid-cols-5">
+          <ol className="stagger mt-3 grid gap-3 sm:grid-cols-2 md:grid-cols-5">
             {[
-              "Open the home page. The live demo group is already there, due and ready to run, auto-pay off for the demo, money left covering future paydays.",
-              "Press Run payday yourself: everyone is paid, payslips stamped PAID, last 5 paydays shown, and you earn the tip. Then the 2 minute countdown to the next one starts.",
-              "The next countdown starts from your press. The Run button reads Not due yet, and a second press for the same payday is refused. Nobody gets paid twice.",
-              "Open Receipts. Every payment is checked again and every amount is accounted for.",
-              "Get a test wallet in one click, refilled automatically to 10001 test money. Create your own group with a 2 minute payday, add money, and watch it pay itself. Auto-pay is on for your group.",
+              "Open home. The demo group is due and ready, auto-pay off for the demo.",
+              "Press Run payday: everyone is paid, receipts stamped Paid, you earn the tip.",
+              "The 2 minute countdown starts from your press. A second press is refused. Nobody is paid twice.",
+              "Open Receipts. Every payment is checked and every amount accounted for.",
+              "Get a test wallet, refilled to 10001 test money. Create your group and watch it pay itself.",
             ].map((step, i) => (
-              <li key={step} className="card-lift rounded-none border border-cream/25 p-4">
-                <span className="font-display text-3xl font-black uppercase text-cream/60">{i + 1}</span>
-                <p className="mt-2 text-sm leading-relaxed text-cream/90">{step}</p>
+              <li key={step} className="card-lift rounded-none border border-cream/25 p-3">
+                <span className="font-display text-xl font-black uppercase text-cream/60">{i + 1}</span>
+                <p className="mt-1 text-sm leading-snug text-cream/90">{step}</p>
               </li>
             ))}
           </ol>
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-4 flex flex-wrap gap-2">
             <button
               onClick={() => go("/")}
-              className="press rounded-none bg-cream px-6 py-3 text-[15px] font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3"
+              className="press rounded-none bg-cream px-5 py-2.5 text-sm font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3"
             >
               Start on the home page
             </button>
             <button
               onClick={() => go("/create")}
-              className="press rounded-none border border-cream/50 px-6 py-3 text-[15px] font-bold text-cream hover:bg-cream hover:text-pine"
+              className="press rounded-none border border-cream/50 px-5 py-2.5 text-sm font-bold text-cream hover:bg-cream hover:text-pine"
             >
               Create a 2 minute group
             </button>
           </div>
         </section>
 
-        <div className="mt-14 grid gap-12 lg:grid-cols-[220px_1fr]">
+        <div className="mt-8 grid gap-8 lg:grid-cols-[220px_1fr]">
           <nav className="hidden lg:block" aria-label="Docs sections">
             <ul className="sticky top-28 space-y-2">
               {SECTIONS.map((s) => (
@@ -238,21 +242,21 @@ export default function Docs() {
               ))}
             </ul>
           </nav>
-          <div className="max-w-3xl space-y-12">
+          <div className="max-w-3xl space-y-8">
             {SECTIONS.map((s, i) => (
               <section key={s.id} id={s.id} className="scroll-mt-28">
                 <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-pine/60">
                   {String(i + 1).padStart(2, "0")}
                 </p>
-                <h2 className="mt-1 font-display text-4xl font-black uppercase tracking-tight text-pine-ink">{s.title}</h2>
-                <div className="mt-3 space-y-3 text-[17px] leading-relaxed text-pine-ink/80 [&_li]:ml-5 [&_li]:list-disc [&_ul]:space-y-2">
+                <h2 className="mt-1 font-display text-2xl font-black uppercase tracking-tight text-pine-ink sm:text-3xl">{s.title}</h2>
+                <div className="mt-2 space-y-2.5 text-base leading-relaxed text-pine-ink/80 [&_li]:ml-5 [&_li]:list-disc [&_ul]:space-y-1.5">
                   {s.body}
                 </div>
               </section>
             ))}
             <div className="rounded-none border border-pine-ink bg-cream-3 p-6 sm:p-8">
-              <h2 className="font-display text-3xl font-black uppercase text-pine-ink">Ready when the countdown lands</h2>
-              <p className="mt-2 text-pine-ink/75">Create a group, add money, and let auto-pay handle payday.</p>
+              <h2 className="font-display text-2xl font-black uppercase text-pine-ink">Create your group</h2>
+              <p className="mt-2 text-pine-ink/75">Add your people and amounts, put money in, and payday pays itself.</p>
               <PrimaryButton className="mt-5" onClick={() => go("/create")}>
                 Create your group
               </PrimaryButton>
