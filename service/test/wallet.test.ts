@@ -325,6 +325,7 @@ test("browser test wallet signs whole amounts for create and fund", async () => 
           "Name: Video crew",
           "Payday every: 3600 seconds",
           `First payday: ${firstPaydayAt}`,
+          `Stop after: no stop`,
           "Payday tip: 0.05 TUSD",
           `People: Excesspips|${payee}|80 TUSD;Damian|${payee2}|55 TUSD`,
         ]),

@@ -19,7 +19,10 @@ earns the tip instead, so payday never waits for the employer to be
 online. The employer can pause auto-pay with a wallet signature. The
 demo group is the one exception: auto-pay off for the demo, try it
 yourself. It counts down 2 minutes, then waits until someone presses
-Run payday.
+Run payday. Your own group can also stop after a set number of paydays:
+set Stop after when you create it, see the end date, and after the last
+payday the group is Finished, auto-pay stops, manual run is refused, and
+spare money left can be taken out.
 
 ## The two minute judge path
 

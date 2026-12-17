@@ -625,3 +625,37 @@ test("proof rebuilds a run record lost in a deploy switch from receipts", async 
   assert.ok(proof.ledger.some((entry) => entry.kind === "tip_held"));
   assert.equal(proof.totals.tipsHeldBaseUnits, RUSD / 2n);
 });
+
+test("stop after 3 paydays finishes, auto-pay and manual stop, leftover withdrawable", async () => {
+  const ctx = setup();
+  // One payday costs 5.5. Fund enough for 3 plus extra left over.
+  const id = await fundedGroup(ctx, 30n * RUSD, { totalPaydays: 3 });
+  let view = ctx.service.getGroup(id);
+  assert.equal(view.finished, false);
+  assert.equal(view.endsAt, T0 + 2 * 3600 * 1000);
+  // Auto-pay runs the 3 due paydays after time passes, then stops.
+  ctx.advance(10 * 3600 * 1000);
+  const results = await ctx.service.autoRunDue();
+  assert.equal(results.length, 3);
+  view = ctx.service.getGroup(id);
+  assert.equal(view.group.processedPeriods, 3);
+  assert.equal(view.finished, true);
+  assert.equal(view.nextPaydayAt, undefined);
+  assert.equal(view.unpaidStartedPeriods, 0);
+  assert.equal(ctx.service.autoRunEnabled(view.group), false);
+  assert.equal((await ctx.service.autoRunDue()).length, 0);
+  await assert.rejects(ctx.service.runPayday(id, RUNNER), /Finished/);
+  await assert.rejects(ctx.service.setAutoRun(id, EMPLOYER, true), /Finished/);
+  // Leftover: 30 - 3 * 5.5 = 13.5, all spare after Finished.
+  assert.equal(view.freeBaseUnits, 27n * RUSD / 2n);
+  const after = await ctx.service.withdraw(id, EMPLOYER, 27n * RUSD / 2n);
+  assert.equal(after.group.balanceBaseUnits, 0n);
+});
+
+test("stop after must be a whole number in range or blank", () => {
+  const ctx = setup();
+  for (const totalPaydays of [0, -1, 1.5, 10001]) {
+    assert.throws(() => ctx.service.createGroup(groupInput({ totalPaydays })), /Stop after/);
+  }
+  assert.equal(ctx.service.createGroup(groupInput({ totalPaydays: 1 })).group.totalPaydays, 1);
+});

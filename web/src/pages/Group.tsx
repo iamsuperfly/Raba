@@ -106,23 +106,27 @@ export default function GroupPage({ id }: { id: string }) {
               </p>
               <h1 className="mt-1 font-display text-3xl font-black uppercase leading-none tracking-tight sm:text-4xl">{group.name}</h1>
             </div>
-            <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
+            <Stamp tone="cream">{group.finished ? "Finished" : group.status === "open" ? "Open" : "Closed"}</Stamp>
           </div>
 
           <div className="mt-4 grid gap-4 sm:mt-5 lg:grid-cols-[1.2fr_1fr] lg:items-end">
             <div>
               <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
-                {group.status === "closed" ? "Payday no longer runs" : due && group.autoRun ? "Paying now, next payday in" : due ? "Payday is due. It waits for you" : "Next payday in"}
+                {group.finished ? "Finished" : group.status === "closed" ? "Payday no longer runs" : due && group.autoRun ? "Paying now, next payday in" : due ? "Payday is due. It waits for you" : "Next payday in"}
               </p>
-              {group.status === "open" ? (
+              {group.finished ? (
+                <p className="font-display text-4xl font-black uppercase">Finished</p>
+              ) : group.status === "open" ? (
                 <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big waiting={due && !group.autoRun} />
               ) : (
                 <p className="font-display text-4xl font-black uppercase">Closed</p>
               )}
               <p className="mt-2 text-sm text-cream/75">
-                {group.status === "open" && !due && <>Next payday: {new Date(group.nextPaydayAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}. </>}
+                {group.totalPaydays && <>Payday {Math.min(group.processedPeriods + (group.finished ? 0 : 1), group.totalPaydays)} of {group.totalPaydays}. {group.endsAt && <>Ends {new Date(group.endsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}. </>}</>}
+                {group.finished && <>All {group.totalPaydays} paydays have run. Auto-pay is off. Spare money left can be taken out by the group owner. </>}
+                {group.status === "open" && !group.finished && !due && <>Next payday: {new Date(group.nextPaydayAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}. </>}
                 {group.lastPaydayAt && <>Last payday: {dateTime(group.lastPaydayAt)}. </>}
-                {isDemo ? "Auto-pay off for the demo, try it yourself." : `Auto-pay ${group.autoRun ? "on, pays itself" : "off, press Run payday only"}.`}
+                {group.finished ? "Auto-pay off." : isDemo ? "Auto-pay off for the demo, try it yourself." : `Auto-pay ${group.autoRun ? "on, pays itself" : "off, press Run payday only"}.`}
                 {group.owedPeriods > 0 && <> {group.owedPeriods} payday waiting.</>}
               </p>
             </div>
@@ -140,13 +144,15 @@ export default function GroupPage({ id }: { id: string }) {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
               <button
                 onClick={run}
-                disabled={busy || group.status === "closed" || !due || gettingReady}
+                disabled={busy || group.finished || group.status === "closed" || !due || gettingReady}
                 className="press rounded-none bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-50"
               >
-                {busy ? "Working..." : gettingReady ? "Demo getting ready" : due ? "Run payday" : "Not due yet"}
+                {busy ? "Working..." : group.finished ? "Finished" : gettingReady ? "Demo getting ready" : due ? "Run payday" : "Not due yet"}
               </button>
               <p className="max-w-[240px] text-sm leading-snug text-cream/75">
-                {group.autoRun
+                {group.finished
+                  ? `All ${group.totalPaydays} paydays have run. Payday will not run again. Spare money left can be taken out.`
+                  : group.autoRun
                   ? `Auto-pay pays itself, tip ${rusd(group.runnerTipCents)} ${ASSET} to the Raba auto-pay. Pressing Run payday earns you the tip.`
                   : gettingReady
                     ? "Demo getting ready. Wait a few minutes. Nothing is paid or held until it is ready."
@@ -297,18 +303,20 @@ export default function GroupPage({ id }: { id: string }) {
               )}
               <div className="border border-pine-ink bg-white p-4">
                 <p className="text-sm font-bold text-pine-ink">
-                  {isDemo ? "Auto-pay off for the demo, try it yourself." : `Auto-pay is ${group.autoRun ? "on" : "off"}.`}
+                  {group.finished ? "Finished. Auto-pay is off." : isDemo ? "Auto-pay off for the demo, try it yourself." : `Auto-pay is ${group.autoRun ? "on" : "off"}.`}
                 </p>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
                   {isDemo
                     ? "The demo counts down 2 minutes, then waits. Nothing pays until you press Run payday, and whoever presses it earns the tip. Your own group starts with auto-pay on."
-                    : "On: payday pays itself when due, oldest waiting payday first. Tip goes to the Raba auto-pay. Off: payday only happens when someone presses Run payday and earns the tip."}
+                    : group.finished
+                      ? `All ${group.totalPaydays} paydays have run. Payday will not run again, by auto-pay or by hand. Spare money left can be taken out below.`
+                      : "On: payday pays itself when due, oldest waiting payday first. Tip goes to the Raba auto-pay. Off: payday only happens when someone presses Run payday and earns the tip."}
                 </p>
                 {!isDemo && (
                   <>
                     <PrimaryButton
                       className="mt-3 px-5 py-2 text-sm"
-                      disabled={busy || !isEmployer}
+                      disabled={busy || !isEmployer || group.finished}
                       onClick={() =>
                         act(async () => {
                           await api.setAutoRun(group.id, !group.autoRun, actor, wallet.signMessage);

@@ -43,6 +43,9 @@ export interface Group {
   autoRun: boolean;
   owedPeriods: number;
   processedPeriods: number;
+  totalPaydays: number | null;
+  finished: boolean;
+  endsAt: string | null;
   scheduleLocked: boolean;
   scheduleLockReason: string | null;
   createdAt: string;
@@ -142,6 +145,7 @@ export interface CreateGroupInput {
   periodSeconds: number;
   firstPaydayAt: string;
   runnerTipCents: number;
+  totalPaydays?: number;
   people: { name: string; address: string; amountCents: number }[];
 }
 
@@ -310,6 +314,9 @@ interface ServiceGroup {
   balanceBaseUnits: string;
   periodTotalBaseUnits: string;
   processedPeriods: number;
+  totalPaydays?: number | null;
+  finished?: boolean;
+  endsAt?: number | null;
   startedPeriods: number;
   unpaidStartedPeriods: number;
   totalHeldBaseUnits: string;
@@ -470,9 +477,12 @@ function mapGroup(g: ServiceGroup, payslips: ServicePayslip[] = []): Group {
     freeCents: balanceCents - owedCents - heldCents,
     totalPerPeriodCents: baseUnitsToCents(g.periodTotalBaseUnits),
     runwayPaydays: Number(BigInt(g.freeRunwayPeriods ?? g.runwayPeriods)),
-    autoRun: g.autoRun !== false,
+    autoRun: g.autoRun !== false && !g.finished,
     owedPeriods: g.owedPeriods ?? g.unpaidStartedPeriods,
     processedPeriods: g.processedPeriods,
+    totalPaydays: g.totalPaydays ?? null,
+    finished: Boolean(g.finished),
+    endsAt: g.endsAt ? iso(g.endsAt) : null,
     scheduleLocked,
     scheduleLockReason: !scheduleLocked
       ? null
@@ -1006,6 +1016,7 @@ export const api = {
           `Name: ${input.name}`,
           `Payday every: ${input.periodSeconds} seconds`,
           `First payday: ${firstPaydayAt}`,
+          `Stop after: ${input.totalPaydays === undefined ? "no stop" : `${input.totalPaydays} paydays`}`,
           `Payday tip: ${signedAmount(input.runnerTipCents)} ${ASSET}`,
           `People: ${peoplePayload.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${signedAmount(Number(BigInt(person.amountBaseUnits) / 1000000n))} ${ASSET}`).join(";")}`,
         ]);
@@ -1019,6 +1030,7 @@ export const api = {
             periodSeconds: input.periodSeconds,
             firstPaydayAt,
             runnerTipBaseUnits: centsToBaseUnits(input.runnerTipCents),
+            totalPaydays: input.totalPaydays,
           }),
         });
         return { group: mapGroup(body.group) };
@@ -1498,6 +1510,9 @@ function seedDemo(): DemoGroup[] {
     autoRun: false,
     owedPeriods: 0,
     processedPeriods: 1,
+    totalPaydays: null,
+    finished: false,
+    endsAt: null,
     scheduleLocked: false,
     scheduleLockReason: null,
     createdAt: new Date(now - 10 * 60_000).toISOString(),
@@ -1546,6 +1561,9 @@ const demo = {
       autoRun: true,
       owedPeriods: 0,
       processedPeriods: 0,
+      totalPaydays: input.totalPaydays ?? null,
+      finished: false,
+      endsAt: input.totalPaydays ? new Date(Date.parse(input.firstPaydayAt) + (input.totalPaydays - 1) * input.periodSeconds * 1000).toISOString() : null,
       scheduleLocked: false,
       scheduleLockReason: null,
       createdAt: new Date().toISOString(),
@@ -1637,6 +1655,8 @@ const demo = {
   runPayday: (id: string, runnerAddress: string): RunResult => {
     const g = findDemo(id);
     const now = Date.now();
+    if (g.finished)
+      return { ok: false, reason: `This group is Finished. All ${g.totalPaydays} paydays have run, so payday will not run again.`, payslips: [], tipCents: 0, nextPaydayAt: g.nextPaydayAt };
     if (g.status === "closed")
       return { ok: false, reason: "This group is closed. Payday no longer runs.", payslips: [], tipCents: 0, nextPaydayAt: g.nextPaydayAt };
     if (now < new Date(g.nextPaydayAt).getTime()) {
@@ -1708,6 +1728,8 @@ const demo = {
       g.ledger.push({ id: uid("led"), at, kind: "tip", amountCents: g.runnerTipCents, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: runner, runnerKind: "outside", note: "Payday tip" });
     }
     g.lastPaydayAt = at;
+    g.finished = g.totalPaydays !== null && g.processedPeriods >= g.totalPaydays;
+    if (g.finished) g.autoRun = false;
     g.nextPaydayAt = new Date(now + g.periodSeconds * 1000).toISOString();
     refreshDerived(g);
     return { ok: true, reason: null, payslips: slips, tipCents: g.runnerTipCents, nextPaydayAt: g.nextPaydayAt };

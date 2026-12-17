@@ -480,12 +480,14 @@ export default function MyGroups() {
                 <p className="text-xs font-semibold text-pine-ink/60">
                   Every {periodLabel(group.periodSeconds)} · {group.people.length}{" "}
                   {group.people.length === 1 ? "person" : "people"} ·{" "}
-                  {group.status === "closed" ? "Closed" : "Open"}
+                  {group.finished ? "Finished" : group.status === "closed" ? "Closed" : "Open"}
+                  {group.totalPaydays ? ` · Payday ${Math.min(group.processedPeriods + (group.finished ? 0 : 1), group.totalPaydays)} of ${group.totalPaydays}` : ""}
+                  {group.endsAt ? ` · ends ${new Date(group.endsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}
                 </p>
               </div>
               <div className="text-sm">
-                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Next payday</span>
-                <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} />
+                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">{group.finished ? "Payday" : "Next payday"}</span>
+                {group.finished ? <span className="font-black">Finished</span> : <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} />}
               </div>
               <div className="text-sm">
                 <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Balance</span>
@@ -499,7 +501,7 @@ export default function MyGroups() {
               </div>
               <div className="text-sm">
                 <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Auto-pay</span>
-                <span className="font-bold">{group.autoRun ? "On" : "Off"}{group.owedPeriods > 0 ? ` · ${group.owedPeriods} waiting` : ""}</span>
+                <span className="font-bold">{group.finished ? "Off, Finished" : group.autoRun ? "On" : "Off"}{group.owedPeriods > 0 ? ` · ${group.owedPeriods} waiting` : ""}</span>
               </div>
               <button
                 onClick={() => go(`/group/${group.id}`)}

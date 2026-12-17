@@ -600,8 +600,9 @@ export function GroupFacts({ group }: { group: Group }) {
     ["You can take out", `${rusd(Math.max(0, group.freeCents))} ${ASSET}`],
     ["Money left covers", group.runwayPaydays === 1 ? "1 future payday" : `${group.runwayPaydays.toLocaleString()} future paydays`],
     ["Paydays waiting", group.owedPeriods === 1 ? "1 payday waiting" : `${group.owedPeriods} paydays waiting`],
-    ["Auto-pay", group.autoRun ? "On, pays itself" : group.name === "Demo crew" ? "Off for the demo, try it yourself" : "Off, press Run payday only"],
+    ["Auto-pay", group.finished ? "Off, group Finished" : group.autoRun ? "On, pays itself" : group.name === "Demo crew" ? "Off for the demo, try it yourself" : "Off, press Run payday only"],
     ["How often", periodLabel(group.periodSeconds)],
+    ...(group.totalPaydays ? [["Paydays", `Payday ${Math.min(group.processedPeriods + (group.finished ? 0 : 1), group.totalPaydays)} of ${group.totalPaydays}`] as [string, string], ["Ends", group.endsAt ? new Date(group.endsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : ""] as [string, string]] : []),
   ];
   return (
     <dl className="grid grid-cols-2 gap-px overflow-hidden border-2 border-pine-ink bg-pine-ink shadow-[6px_6px_0_#02120b] sm:grid-cols-3">

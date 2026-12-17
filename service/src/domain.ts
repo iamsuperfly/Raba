@@ -48,6 +48,7 @@ import {
   MAX_PEOPLE,
   MAX_PERIOD_SECONDS,
   MAX_RUNNER_TIP_BASE_UNITS,
+  MAX_TOTAL_PAYDAYS,
   MIN_PERIOD_SECONDS,
   TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS,
   SERVICE_RUNNER,
@@ -83,6 +84,7 @@ export interface CreateGroupInput {
   periodSeconds: number;
   firstPaydayAt: number;
   runnerTipBaseUnits: bigint;
+  totalPaydays?: number;
 }
 
 export interface GroupView {
@@ -99,6 +101,8 @@ export interface GroupView {
   freeBaseUnits: bigint;
   runwayPeriods: bigint;
   nextPaydayAt: number | undefined;
+  finished: boolean;
+  endsAt: number | undefined;
 }
 
 export interface RunResult {
@@ -571,6 +575,9 @@ export class RabaService {
     if (group.closed && group.maxPeriods !== undefined) {
       started = Math.min(started, group.maxPeriods);
     }
+    if (group.totalPaydays !== undefined) {
+      started = Math.min(started, group.totalPaydays);
+    }
     return started;
   }
 
@@ -585,6 +592,16 @@ export class RabaService {
     return this.state.payslips
       .filter((slip) => slip.groupId === groupId && slip.status === "held")
       .reduce((sum, slip) => sum + slip.amountBaseUnits, 0n);
+  }
+
+  finished(group: Group): boolean {
+    return group.totalPaydays !== undefined && group.processedPeriods >= group.totalPaydays;
+  }
+
+  endsAt(group: Group): number | undefined {
+    return group.totalPaydays === undefined
+      ? undefined
+      : group.firstPaydayAt + (group.totalPaydays - 1) * group.periodSeconds * 1000;
   }
 
   view(group: Group, now = this.clock()): GroupView {
@@ -619,9 +636,17 @@ export class RabaService {
         ? group.balanceBaseUnits - owedBaseUnits
         : 0n;
     const perPeriod = periodTotalBaseUnits + group.runnerTipBaseUnits;
-    const runwayPeriods =
-      group.closed || perPeriod === 0n ? 0n : freeBaseUnits / perPeriod;
-    const nextPaydayAt = group.closed
+    const finished = this.finished(group);
+    const remainingPaydays = group.totalPaydays === undefined
+      ? undefined
+      : Math.max(0, group.totalPaydays - Math.max(startedPeriods, group.processedPeriods));
+    const runwayByMoney = perPeriod === 0n ? 0n : freeBaseUnits / perPeriod;
+    const runwayPeriods = group.closed || finished
+      ? 0n
+      : remainingPaydays === undefined
+        ? runwayByMoney
+        : runwayByMoney < BigInt(remainingPaydays) ? runwayByMoney : BigInt(remainingPaydays);
+    const nextPaydayAt = group.closed || finished
       ? undefined
       : demo && unpaidStartedPeriods > 0
         ? // Due and waiting: the time it fell due, in the past, so
@@ -644,6 +669,8 @@ export class RabaService {
       freeBaseUnits,
       runwayPeriods,
       nextPaydayAt,
+      finished,
+      endsAt: this.endsAt(group),
     };
   }
 
@@ -729,6 +756,12 @@ export class RabaService {
     if (input.runnerTipBaseUnits > MAX_RUNNER_TIP_BASE_UNITS) {
       throw new DomainError("The payday tip can be at most 10 RUSD.");
     }
+    if (
+      input.totalPaydays !== undefined &&
+      (!Number.isInteger(input.totalPaydays) || input.totalPaydays < 1 || input.totalPaydays > MAX_TOTAL_PAYDAYS)
+    ) {
+      throw new DomainError(`Stop after must be between 1 and ${MAX_TOTAL_PAYDAYS} paydays, or left blank.`);
+    }
   }
 
   // ---- groups ----
@@ -753,6 +786,7 @@ export class RabaService {
       runnerTipBaseUnits: input.runnerTipBaseUnits,
       balanceBaseUnits: 0n,
       processedPeriods: 0,
+      totalPaydays: input.totalPaydays,
       closed: false,
       createdAt: this.clock(),
       walletOwned: Boolean(input.walletOwned),
@@ -1034,7 +1068,7 @@ export class RabaService {
   }
 
   autoRunEnabled(group: Group): boolean {
-    return group.autoRun !== false;
+    return group.autoRun !== false && !this.finished(group);
   }
 
   async setAutoRun(
@@ -1045,6 +1079,9 @@ export class RabaService {
     return this.withLock(groupId, async () => {
       const group = this.findGroup(groupId);
       this.requireEmployer(group, employer);
+      if (enabled && this.finished(group)) {
+        throw new DomainError("This group is Finished. Auto-pay stays off after the last payday.", 409);
+      }
       if (this.isDemoGroup(group) && enabled) {
         throw new DomainError(
           "Auto-pay stays off for the demo. Press Run payday yourself when it is due.",
@@ -1142,6 +1179,12 @@ export class RabaService {
         "Add your wallet address to earn the payday tip.",
       );
       const view = this.view(group);
+      if (view.finished) {
+        throw new DomainError(
+          `This group is Finished. All ${group.totalPaydays} paydays have run, so payday will not run again. Spare money left can be taken out by the group owner.`,
+          409,
+        );
+      }
       if (view.unpaidStartedPeriods === 0) {
         if (group.closed) {
           throw new DomainError(

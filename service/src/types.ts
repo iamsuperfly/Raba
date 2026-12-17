@@ -4,6 +4,7 @@
 export const RUSD_DECIMALS = 8;
 export const BASE_UNITS_PER_RUSD = 100_000_000n;
 export const MAX_PEOPLE = 100;
+export const MAX_TOTAL_PAYDAYS = 10000;
 export const MIN_PERIOD_SECONDS = 60;
 export const MAX_PERIOD_SECONDS = 366 * 24 * 60 * 60;
 export const MAX_RUNNER_TIP_BASE_UNITS = 10n * BASE_UNITS_PER_RUSD;
@@ -51,6 +52,10 @@ export interface Group {
   // Number of periods already taken by a run. This counter advances before
   // any payment in a run is attempted, so the same payday cannot run twice.
   processedPeriods: number;
+  // Optional stop count chosen at creation. After this many paydays
+  // the group is Finished: auto-pay stops, manual run is refused,
+  // and spare money left can be taken out by the owner.
+  totalPaydays?: number;
   closed: boolean;
   closedAt?: number;
   // Started period count frozen at close time. Future periods stop.

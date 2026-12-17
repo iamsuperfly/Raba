@@ -22,6 +22,7 @@ export default function Create() {
   const [periodUnit, setPeriodUnit] = React.useState<PeriodUnit>("minutes");
   const [firstIn, setFirstIn] = React.useState("2");
   const [tip, setTip] = React.useState("0.05");
+  const [stopAfter, setStopAfter] = React.useState("");
   const [errors, setErrors] = React.useState<string[]>([]);
   const [busy, setBusy] = React.useState(false);
   // Right column cards: wallet profile and live preview, same size,
@@ -41,6 +42,12 @@ export default function Create() {
   const periodSeconds = Number(periodAmount) * PERIOD_UNIT_SECONDS[periodUnit];
   const totalCents = rows.reduce((s, r) => s + (parseRUSD(r.amount) ?? 0), 0);
   const tipCents = parseRUSD(tip) ?? 0;
+  const stopAfterNumber = stopAfter.trim() === "" ? undefined : Number(stopAfter);
+  const firstPaydayMs = Date.now() + Number(firstIn || 0) * 60_000;
+  const endDate = stopAfterNumber && Number.isInteger(stopAfterNumber) && stopAfterNumber > 0 && Number.isFinite(periodSeconds)
+    ? new Date(firstPaydayMs + (stopAfterNumber - 1) * periodSeconds * 1000)
+    : null;
+  const endDateText = endDate?.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
   const setRow = (i: number, patch: Partial<Row>) =>
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -61,6 +68,8 @@ export default function Create() {
     const first = Number(firstIn);
     if (!Number.isFinite(first) || first < 0) errs.push("The first payday must be now or in the future.");
     if (tipCents < 0 || tipCents > 1000) errs.push(`The payday tip must be between 0 and 10 ${ASSET}.`);
+    if (stopAfterNumber !== undefined && (!Number.isInteger(stopAfterNumber) || stopAfterNumber < 1 || stopAfterNumber > 10000))
+      errs.push("Stop after must be a whole number from 1 to 10000 paydays, or left blank.");
     return errs;
   };
 
@@ -77,6 +86,7 @@ export default function Create() {
         periodSeconds: Math.round(periodSeconds),
         firstPaydayAt: new Date(Date.now() + Number(firstIn) * 60_000).toISOString(),
         runnerTipCents: tipCents,
+        totalPaydays: stopAfterNumber,
         people: rows.map((r) => ({
           name: r.name.trim(),
           address: r.address.trim(),
@@ -171,6 +181,16 @@ export default function Create() {
               </Field>
             </div>
 
+            <Field
+              label="Stop after"
+              hint={endDateText ? `Ends ${endDateText}. After payday ${stopAfterNumber} of ${stopAfterNumber}, the group is Finished and auto-pay stops. Spare money left can be taken out.` : "Optional. Leave blank to keep going. Example: 12 means payday stops after 12 paydays."}
+            >
+              <div className="relative max-w-xs">
+                <input className={`${inputCls} pr-24 font-mono`} value={stopAfter} onChange={(e) => setStopAfter(e.target.value)} placeholder="No stop" inputMode="numeric" aria-label="Stop after this many paydays" />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">paydays</span>
+              </div>
+            </Field>
+
             {errors.length > 0 && (
               <Notice kind="plain">
                 <ul className="list-disc space-y-1 pl-5">
@@ -228,6 +248,8 @@ export default function Create() {
               <p className="mt-1 text-sm text-cream/75">
                 {rows.length} {rows.length === 1 ? "person" : "people"} ·{" "}
                 {Number.isFinite(periodSeconds) && periodSeconds >= 60 ? periodLabel(Math.round(periodSeconds)) : "choose how often"}
+                {stopAfterNumber ? ` · stops after ${stopAfterNumber} paydays` : ""}
+                {endDateText ? ` · ends ${endDateText}` : ""}
               </p>
               <ul className="mt-5 max-h-[300px] divide-y divide-cream/15 overflow-y-auto">
                 {rows.map((r, i) => (
@@ -251,8 +273,8 @@ export default function Create() {
                   <dd className="font-mono font-bold">{rusd(totalCents + tipCents)} {ASSET}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-cream/75">Money for 4 paydays</dt>
-                  <dd className="font-mono font-bold">{rusd((totalCents + tipCents) * 4)} {ASSET}</dd>
+                  <dt className="text-cream/75">{stopAfterNumber ? `Money for all ${stopAfterNumber} paydays` : "Money for 4 paydays"}</dt>
+                  <dd className="font-mono font-bold">{rusd((totalCents + tipCents) * (stopAfterNumber ?? 4))} {ASSET}</dd>
                 </div>
               </dl>
             </div>

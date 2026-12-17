@@ -64,6 +64,10 @@ export function groupJson(view: GroupView) {
     periodTotalBaseUnits: view.periodTotalBaseUnits.toString(),
     periodTotalRUSD: formatRusd(view.periodTotalBaseUnits),
     processedPeriods: group.processedPeriods,
+    totalPaydays: group.totalPaydays ?? null,
+    finished: view.finished,
+    endsAt: view.endsAt ?? null,
+    endsAtIso: view.endsAt ? new Date(view.endsAt).toISOString() : null,
     startedPeriods: view.startedPeriods,
     unpaidStartedPeriods: view.unpaidStartedPeriods,
     totalHeldBaseUnits: view.totalHeldBaseUnits.toString(),
@@ -78,7 +82,7 @@ export function groupJson(view: GroupView) {
     // future paydays beyond money already owed or held.
     freeRunwayPeriods: view.runwayPeriods.toString(),
     owedPeriods: view.unpaidStartedPeriods,
-    autoRun: group.autoRun !== false,
+    autoRun: group.autoRun !== false && !view.finished,
     walletOwned: Boolean(group.walletOwned),
     closed: group.closed,
     closedAt: group.closedAt ?? null,
@@ -490,6 +494,10 @@ export function createHttpServer(
             typeof body.periodSeconds === "number"
               ? body.periodSeconds
               : Number(body.periodSeconds);
+          const totalPaydaysRaw = body.totalPaydays;
+          const totalPaydays = totalPaydaysRaw === undefined || totalPaydaysRaw === null || totalPaydaysRaw === ""
+            ? undefined
+            : typeof totalPaydaysRaw === "number" ? totalPaydaysRaw : Number(totalPaydaysRaw);
           const employer = employerOf(request, body);
           // The demo group is seeded by the service itself over
           // loopback. A visitor cannot create a group with the demo
@@ -507,6 +515,7 @@ export function createHttpServer(
               `Name: ${text(body, "name") ?? ""}`,
               `Payday every: ${periodSeconds} seconds`,
               `First payday: ${firstPaydayAt(body)}`,
+              `Stop after: ${totalPaydays === undefined ? "no stop" : `${totalPaydays} paydays`}`,
               `Payday tip: ${formatRusd(readAmount(body, "runnerTip", false) ?? 0n)} ${asset.symbol}`,
               `People: ${people.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${formatRusd(person.amountBaseUnits)} ${asset.symbol}`).join(";")}`,
             ], body);
@@ -519,6 +528,7 @@ export function createHttpServer(
             periodSeconds,
             firstPaydayAt: firstPaydayAt(body),
             runnerTipBaseUnits: readAmount(body, "runnerTip", false) ?? 0n,
+            totalPaydays,
             // Auto-pay stays off for the demo. Your own group starts
             // with auto-pay on unless you turn it off.
             autoRun: isDemoSeed ? false : body.autoRun !== false,

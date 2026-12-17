@@ -63,7 +63,10 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         </p>
         <p>
           Name the group, add each person with a name, wallet address and amount. Choose how
-          often payday happens, when the first payday is, and the payday tip. A test wallet
+          often payday happens, when the first payday is, and the payday tip. You can also set
+          Stop after, for example 12 paydays. The form shows the end date. After the last
+          payday the group is Finished, auto-pay stops, Run payday is refused, and spare money
+          left can be taken out. Leave Stop after blank to keep going. A test wallet
           signs by itself with no prompt. A connected wallet asks you to approve. Then add
           money from your wallet balance. My Groups shows
           the countdown, auto-pay on or off, paydays waiting, and how many future paydays the
