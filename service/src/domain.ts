@@ -373,22 +373,33 @@ export class RabaService {
 
   // Bound demo history. At a 5 second period the demo would write
   // about 17,000 paydays a day into stored state. Keep the last
-  // DEMO_KEPT_PAYSLIPS finished payslips and DEMO_KEPT_RUNS runs in
-  // full, keep every held share (held money is still owed), and
-  // total older finished payslips into one aggregate ledger entry
-  // per kind, so proof totals still add up to the cent. User groups
-  // are never pruned.
+  // DEMO_KEPT_PAYSLIPS finished payslips, the last
+  // DEMO_KEPT_PAYSLIPS held payslips and DEMO_KEPT_RUNS runs in
+  // full, and total older payslips into one aggregate ledger entry
+  // per kind, so proof totals still add up to the cent. Held demo
+  // shares must be bounded too: a restart with the channel not yet
+  // open once wrote held shares faster than they could ever be
+  // collected, bloating stored state until the hosted instance
+  // died on every boot. Demo held money is test money owed to a
+  // node that no longer exists after a restart, and the bootstrap
+  // reseeds a fresh demo when held reaches a full payday. User
+  // groups are never pruned.
   private pruneDemoHistory(group: Group): boolean {
     if (!this.isDemoGroup(group)) return false;
     let changed = false;
     const slips = this.state.payslips
       .filter((slip) => slip.groupId === group.id)
       .sort((a, b) => a.period - b.period || a.timestamp - b.timestamp);
-    const finished = slips.filter((slip) => slip.status !== "held");
-    const excess = finished.length - DEMO_KEPT_PAYSLIPS;
     const pruneIds = new Set<string>();
-    if (excess > 0) {
-      for (const slip of finished.slice(0, excess)) pruneIds.add(slip.id);
+    for (const status of ["held", "finished"] as const) {
+      const bucket =
+        status === "held"
+          ? slips.filter((slip) => slip.status === "held")
+          : slips.filter((slip) => slip.status !== "held");
+      const excess = bucket.length - DEMO_KEPT_PAYSLIPS;
+      if (excess > 0) {
+        for (const slip of bucket.slice(0, excess)) pruneIds.add(slip.id);
+      }
     }
     // Fund entries also grow with top-ups. Keep the last five in
     // full and total older ones the same way.
@@ -1241,11 +1252,14 @@ export class RabaService {
   // oldest first. Insufficient balance becomes held and owed, never
   // an auto debit from any wallet. Caps per group and per call keep
   // one tick bounded; the next tick continues the catch-up.
-  async autoRunDue(maxRuns = 100): Promise<RunResult[]> {
+  async autoRunDue(maxRuns = 10): Promise<RunResult[]> {
     const results: RunResult[] = [];
     for (const group of [...this.state.groups]) {
+      // A closed demo group is history. Its unpaid started periods
+      // must not keep generating held shares after a reseed.
+      if (group.closed && this.isDemoGroup(group)) continue;
       let groupRuns = 0;
-      while (results.length < maxRuns && groupRuns < 20) {
+      while (results.length < maxRuns && groupRuns < 5) {
         groupRuns += 1;
         const current = this.state.groups.find((item) => item.id === group.id);
         if (!current || !this.autoRunEnabled(current)) break;
