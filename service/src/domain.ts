@@ -153,8 +153,23 @@ export class RabaService {
     for (const wallet of this.state.wallets) {
       if (this.migrateWallet(wallet)) migrated = true;
     }
+    // Closed demo groups are reseed history. Drop them and their
+    // records on boot so stored state stays small on the free host.
+    // User and wallet groups are never touched here.
+    const closedDemoIds = new Set(
+      this.state.groups
+        .filter((group) => group.closed && this.isDemoGroup(group))
+        .map((group) => group.id),
+    );
+    if (closedDemoIds.size > 0) {
+      this.state.groups = this.state.groups.filter((g) => !closedDemoIds.has(g.id));
+      this.state.payslips = this.state.payslips.filter((x) => !closedDemoIds.has(x.groupId));
+      this.state.runs = this.state.runs.filter((x) => !closedDemoIds.has(x.groupId));
+      this.state.ledger = this.state.ledger.filter((x) => !closedDemoIds.has(x.groupId));
+      migrated = true;
+    }
     for (const group of this.state.groups) {
-      if (this.pruneDemoHistory(group)) migrated = true;
+      if (this.isDemoGroup(group) && this.pruneDemoHistory(group)) migrated = true;
     }
     if (migrated) this.save();
   }
@@ -468,7 +483,10 @@ export class RabaService {
   }
 
   private save(): void {
-    for (const group of this.state.groups) this.pruneDemoHistory(group);
+    // No pruning here. Pruning every group on every save made each
+    // 5 second demo payday scan all stored history several times,
+    // starving health checks on the free host. Demo history is
+    // pruned once per demo run and on boot instead.
     this.store.save(this.state);
   }
 
@@ -1166,9 +1184,12 @@ export class RabaService {
         this.save();
       };
       if (this.isDemoGroup(group)) {
-        await Promise.all(
-          group.people.map((person, index) => payPerson(index, person)),
-        );
+        // Sequential over the one demo channel. Parallel payments
+        // to the same receiver caused channel acknowledgement
+        // contention and retries that slowed every payday.
+        for (const [index, person] of group.people.entries()) {
+          await payPerson(index, person);
+        }
       } else {
         for (const [index, person] of group.people.entries()) {
           await payPerson(index, person);
@@ -1240,6 +1261,7 @@ export class RabaService {
         timestamp: this.clock(),
       };
       this.state.runs.push(run);
+      if (this.isDemoGroup(group)) this.pruneDemoHistory(group);
       this.save();
       return { run, payslips, view: this.view(group) };
     });
@@ -1258,8 +1280,20 @@ export class RabaService {
       // A closed demo group is history. Its unpaid started periods
       // must not keep generating held shares after a reseed.
       if (group.closed && this.isDemoGroup(group)) continue;
+      const demo = this.isDemoGroup(group);
+      if (demo && !group.closed) {
+        // Demo only: after a restart the demo can be many periods
+        // behind. Skip stale demo periods to the latest due one so
+        // catch-up bursts never starve the host. User groups keep
+        // full oldest-first catch-up, nothing owed is skipped.
+        const started = this.startedPeriods(group);
+        if (started - group.processedPeriods > 1) {
+          group.processedPeriods = started - 1;
+          this.save();
+        }
+      }
       let groupRuns = 0;
-      while (results.length < maxRuns && groupRuns < 5) {
+      while (results.length < maxRuns && groupRuns < (demo ? 1 : 5)) {
         groupRuns += 1;
         const current = this.state.groups.find((item) => item.id === group.id);
         if (!current || !this.autoRunEnabled(current)) break;

@@ -663,7 +663,7 @@ async function main() {
   const fnnEnv = {
     ...process.env,
     FIBER_SECRET_KEY_PASSWORD: password,
-    RUST_LOG: process.env.RUST_LOG?.trim() || "warn",
+    RUST_LOG: process.env.RUST_LOG?.trim() || "off",
     NO_PROXY: "127.0.0.1,localhost",
   };
   delete fnnEnv.RABA_PAYER_CKB_KEY;

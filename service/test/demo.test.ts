@@ -117,3 +117,31 @@ test("user group history is never pruned", async () => {
   assert.equal(ctx.service.payslips(id).length, 60);
   assert.equal(ctx.service.proof(id).runs.length, 60);
 });
+
+test("demo behind many periods runs only the latest due payday", async () => {
+  const { service, advance } = demoService();
+  const id = await seedDemo(service);
+  advance(60_000);
+  const results = await service.autoRunDue();
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.run.paidCount, 4);
+  assert.equal(service.getGroup(id).unpaidStartedPeriods, 0);
+});
+
+test("closed demo groups are dropped on boot, user groups kept", async () => {
+  const { service, store } = demoService();
+  const demoId = await seedDemo(service);
+  await service.close(demoId, "cktpayer");
+  const mine = service.createGroup({
+    name: "Mine",
+    employer: "ckt1owner",
+    people: [{ name: "Ada", ckbAddress: "ckt1ada", amountBaseUnits: RUSD }],
+    periodSeconds: 3600,
+    firstPaydayAt: T0,
+    runnerTipBaseUnits: 0n,
+  });
+  await service.close(mine.group.id, "ckt1owner");
+  const restarted = new RabaService({ rail: new FakeRail(), store, clock: () => T0 });
+  assert.throws(() => restarted.getGroup(demoId));
+  assert.equal(restarted.getGroup(mine.group.id).group.name, "Mine");
+});

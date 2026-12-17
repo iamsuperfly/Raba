@@ -139,6 +139,8 @@ export class SupabaseStore implements Store {
   private snapshot: State;
   private queue: Promise<void> = Promise.resolve();
   private pending: string | undefined;
+  private pendingState: State | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private writing = false;
 
   private url: string;
@@ -195,11 +197,25 @@ export class SupabaseStore implements Store {
   }
 
   save(state: State): void {
-    // Keep only the latest snapshot text waiting. The demo saves
-    // several times per 5 second payday, so do not re-parse the
-    // whole state on every save.
-    this.pending = stringify(state);
-    if (!this.writing) {
+    // Coalesce bursts: the demo saves several times per 5 second
+    // payday. Keep only the latest state reference and serialise
+    // once after a short quiet window, instead of stringifying and
+    // upserting the whole state on every save. flush() forces it.
+    this.pendingState = state;
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.startDrain();
+    }, 250);
+    this.timer.unref?.();
+  }
+
+  private startDrain(): void {
+    if (this.pendingState !== undefined) {
+      this.pending = stringify(this.pendingState);
+      this.pendingState = undefined;
+    }
+    if (!this.writing && this.pending !== undefined) {
       this.writing = true;
       this.queue = this.drain();
     }
@@ -207,8 +223,12 @@ export class SupabaseStore implements Store {
 
   private async drain(): Promise<void> {
     try {
-      while (this.pending !== undefined) {
-        const text = this.pending;
+      while (this.pending !== undefined || this.pendingState !== undefined) {
+        if (this.pending === undefined && this.pendingState !== undefined) {
+          this.pending = stringify(this.pendingState);
+          this.pendingState = undefined;
+        }
+        const text = this.pending as string;
         this.pending = undefined;
         const response = await this.fetchImpl(
           `${this.url}/rest/v1/raba_state`,
@@ -237,10 +257,14 @@ export class SupabaseStore implements Store {
   }
 
   async flush(): Promise<void> {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.startDrain();
     await this.queue;
-    if (this.pending !== undefined) {
-      this.writing = true;
-      this.queue = this.drain();
+    if (this.pending !== undefined || this.pendingState !== undefined) {
+      this.startDrain();
       await this.queue;
     }
   }
