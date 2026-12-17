@@ -403,8 +403,8 @@ const personAddress = (p: ServicePerson): string =>
   Service group to web Group. The money split needs care: service owed
   already includes held money, and service free is floored at zero. The web
   identity is free = balance - owed - held, with owed meaning the unpaid
-  started periods total, so held is the service total held (held shares plus
-  any held runner tip) and free is derived by the identity. Free can be
+  started periods total, so held is the service total held (money waiting to collect plus
+  any waiting moneyday tip) and free is derived by the identity. Free can be
   negative when a started payday is not funded yet, which is the shortfall.
   The next payday shown is the service nextPaydayAt, the following
   period boundary, so the countdown ticks toward the next payday
@@ -415,7 +415,7 @@ const personAddress = (p: ServicePerson): string =>
   The last payday is the scheduled time of the last processed period. The
   people list locks exactly when the service refuses people changes: a
   started payday is unpaid, or the group is closed. Runway is the service
-  figure: full paydays the free balance covers beyond money already owed.
+  figure: full paydays the money left covers beyond money already owed.
 */
 function mapGroup(g: ServiceGroup, payslips: ServicePayslip[] = []): Group {
   const heldByPerson = new Map<string, number>();
@@ -476,8 +476,8 @@ function mapGroup(g: ServiceGroup, payslips: ServicePayslip[] = []): Group {
 
 /*
   Service payslip to web Payslip. Service periods count from 0, web payday
-  numbers count from 1. Tip payslips are included and named Runner tip, with
-  the runner as the address. The payment hash is a Fiber payment hash, not a
+  numbers count from 1. Tip payslips are included and named Payday tip, with
+  the runner as the address. The payment record is a Fiber payment record, not a
   CKB transaction, so there is no explorer link to show: explorerUrl stays
   null unless the service one day sends a real CKB transaction hash.
 */
@@ -488,10 +488,12 @@ function mapPayslip(slip: ServicePayslip, group?: ServiceGroup): Payslip {
     id: slip.id,
     groupId: slip.groupId,
     personId: slip.personId ?? "",
-    personName: slip.kind === "tip" ? "Runner tip" : slip.personName,
+    personName: slip.kind === "tip" ? "Payday tip" : slip.personName,
     address:
       slip.kind === "tip"
-        ? slip.runner
+        ? slip.runner === "Raba service runner"
+          ? "Raba auto-pay"
+          : slip.runner
         : person
           ? personAddress(person)
           : (slip.claimableBy[0] ?? ""),
@@ -501,7 +503,7 @@ function mapPayslip(slip: ServicePayslip, group?: ServiceGroup): Payslip {
     at: iso(slip.timestamp),
     paymentHash: slip.paymentHash,
     explorerUrl: null,
-    runnerAddress: slip.runner,
+    runnerAddress: slip.runner === "Raba service runner" ? "Raba auto-pay" : slip.runner,
   };
 }
 
@@ -562,7 +564,7 @@ function mapLedger(proof: ServiceProof): LedgerEntry[] {
       explorerUrl: null,
       runnerAddress: slip ? slip.runner : null,
       runnerKind: slip && run ? (run.ours ? "ours" : "outside") : null,
-      note: entry.note,
+      note: entry.note?.replaceAll("Raba service runner", "Raba auto-pay").replaceAll("service runner", "auto-pay").replaceAll("Runner tip", "Payday tip").replaceAll("runner tip", "payday tip") ?? null,
     };
   });
 }
@@ -577,8 +579,8 @@ const rusdFigure = (cents: number): string =>
   Service proof to web Proof. The service sends totals, runs, payslips and
   the full ledger, and the checks are worked out here from that data, in
   base units, so nothing is taken on trust. Paid is people paid plus held
-  shares later collected. Runner tips are tips paid plus tips still held.
-  Held is held shares for people. With owed as the unpaid started periods
+  shares later collected. Payday tips are tips paid plus tips still held.
+  Held is money waiting to collect for people. With owed as the unpaid started periods
   total and free by the group identity, funded net of withdrawals equals
   paid plus held plus tips plus free plus owed exactly.
 */
@@ -649,11 +651,11 @@ function mapProof(proof: ServiceProof): Proof {
         entry.amountBaseUnits === slip.amountBaseUnits &&
         (slip.status === "held" ||
           (entry.paymentHash !== null && entry.paymentHash === slip.paymentHash) ||
-          // Automatic run tip goes to the Raba service runner inside
-          // the service, so there is no external payment hash. The
-          // ledger record and amount still must match exactly.
+          // Auto-pay tip goes to the Raba auto-pay inside
+          // the service, so there is no external payment record. The
+          // payment record and amount still must match exactly.
           (slip.kind === "tip" &&
-            slip.runner === "Raba service runner" &&
+            (slip.runner === "Raba auto-pay" || slip.runner === "Raba service runner") &&
             entry.paymentHash === null &&
             slip.paymentHash === null)),
     ),
@@ -671,42 +673,42 @@ function mapProof(proof: ServiceProof): Proof {
   const secondRunDetail =
     g.unpaidStartedPeriods === 0
       ? g.closed
-        ? "This group is closed and every started payday has been paid, so running payday now is refused and nobody can be paid twice."
+        ? "This group is closed and every started payday has been paid, so pressing Run payday now is refused and nobody can be paid twice."
         : g.processedPeriods > 0
-          ? "This period has already been paid and the next payday is not due yet, so running payday now is refused and nobody can be paid twice."
-          : "No payday is due yet, so running payday now is refused and nobody can be paid twice."
+          ? "This period has already been paid and the next payday is not due yet, so pressing Run payday now is refused and nobody can be paid twice."
+          : "No payday is due yet, so pressing Run payday now is refused and nobody can be paid twice."
       : available < needed
-        ? "A payday is due, but the group does not hold enough to pay it in full, so a run right now would be refused until the group is funded."
-        : "Payday is due right now and the group holds enough to pay it, so a run would go through. Run it once, then come back: the second run must be refused.";
+        ? "A payday is due, but the group does not hold enough to pay it in full, so pressing Run payday now would be refused until the group is funded."
+        : "Payday is due right now and the group holds enough to pay it, so pressing Run payday would pay it. Press once, then come back: the second press must be refused.";
 
   const checks: ProofCheck[] = [
     {
       id: "paid-once",
-      label: "Everyone was paid once, in order",
+      label: "Everyone paid once, in order",
       passed: paidOnce && periodsInOrder,
       detail:
         proof.runs.length === 0
-          ? "No payday has run yet, so nobody has been paid and there is nothing to double pay."
-          : `${proof.runs.length} payday${proof.runs.length === 1 ? "" : "s"} on record. No person appears twice in the same payday, each payday's payslips match its paid and held counts, and payday numbers run in order with no gaps.`,
+          ? "No payday has happened yet, so nobody has been paid twice."
+          : `${proof.runs.length} payday${proof.runs.length === 1 ? "" : "s"} on record. No person appears twice in the same payday, each payday's receipts match the people paid and waiting, and payday numbers follow in order.`,
     },
     {
       id: "payslip-match",
-      label: "Every payslip matches a payment record",
+      label: "Every receipt matches a payment",
       passed: slipsMatch,
       detail:
         proof.payslips.length === 0
-          ? "No payslips yet. When payday runs, each payslip must match a ledger record by amount, and by payment hash once paid."
-          : "Each payslip was matched against the ledger below by amount, and paid payslips also by payment hash.",
+          ? "No receipts yet. When payday happens, each receipt must match a payment amount."
+          : "Each receipt matches the payment list below by amount. Paid receipts also match their payment record.",
     },
     {
       id: "every-cent",
-      label: "Every cent is accounted for",
+      label: "Where every amount went",
       passed: everyCent,
-      detail: `Funded ${rusdFigure(totals.fundedCents)} ${ASSET} after withdrawals equals paid plus held plus runner tips plus free balance plus money owed for started paydays. Checked in full base units, then shown to the cent.`,
+      detail: `Funded ${rusdFigure(totals.fundedCents)} ${ASSET} after money taken out matches money paid out, money waiting, payday tips, money left, and money set aside for waiting paydays. Checked exactly, then shown to the cent.`,
     },
     {
       id: "second-run",
-      label: "A second run right now would be refused",
+      label: "Pressing Run payday again now would be refused",
       passed: secondRunRefused,
       detail: secondRunDetail,
     },
@@ -790,11 +792,11 @@ export const api = {
         return { wallet: mapWallet(body.wallet) };
       },
       () => {
-        throw new ApiError("Wallet balance needs the live Raba service.", "offline", 0);
+        throw new ApiError("Wallet balance needs a live connection.", "offline", 0);
       },
     ),
 
-  // Automatic top-up to 10001 test TUSD, once every 24 hours, no
+  // Automatic refill to 10001 test TUSD, once every 24 hours, no
   // signature to receive. Safe to call on every open: inside the
   // window the service sends nothing.
   autoTopUp: (
@@ -825,7 +827,7 @@ export const api = {
       },
       () => {
         throw new ApiError(
-          "Automatic test TUSD top-up needs the live Raba service.",
+          "Automatic test money refill needs a live connection.",
           "offline",
           0,
         );
@@ -854,7 +856,7 @@ export const api = {
             id: slip.id,
             groupId: slip.groupId,
             kind: slip.kind,
-            personName: slip.kind === "tip" ? "Runner tip" : slip.personName,
+            personName: slip.kind === "tip" ? "Payday tip" : slip.personName,
             periodIndex: slip.period + 1,
             amountCents: baseUnitsToCents(slip.amountBaseUnits),
           })),
@@ -871,45 +873,45 @@ export const api = {
   ): Promise<{ ok: true }> =>
     call(
       async () => {
-        const auth = await signedAuth(sign, "collect-held", address, [
+        const auth = await signedAuth(sign, "collect-waiting-money", address, [
           `Group: ${groupId}`,
-          `Payslip: ${payslipId}`,
+          `Receipt: ${payslipId}`,
         ]);
-        await request(`/groups/${encodeURIComponent(groupId)}/collect-held`, {
+        await request(`/groups/${encodeURIComponent(groupId)}/collect-waiting-money`, {
           method: "POST",
           body: JSON.stringify({ payslipId, collector: address, auth }),
         });
         return { ok: true as const };
       },
       () => {
-        throw new ApiError("Collecting held pay needs the live Raba service.", "offline", 0);
+        throw new ApiError("Collecting waiting money needs the live connection.", "offline", 0);
       },
     ),
 
   payHeld: (id: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
-        const auth = await signedAuth(sign, "pay-held", actorAddress, [`Group: ${id}`]);
+        const auth = await signedAuth(sign, "send-waiting-money", actorAddress, [`Group: ${id}`]);
         const body = await request<{ group: ServiceGroup }>(
-          `/groups/${encodeURIComponent(id)}/pay-held`,
+          `/groups/${encodeURIComponent(id)}/send-waiting-money`,
           { method: "POST", headers: employerHeaders(actorAddress), body: JSON.stringify({ auth }) },
         );
         return { group: await mapGroupWithHeld(body.group) };
       },
       () => {
-        throw new ApiError("Paying held shares needs the live Raba service.", "offline", 0);
+        throw new ApiError("Sending waiting money needs the live connection.", "offline", 0);
       },
     ),
 
   setAutoRun: (id: string, enabled: boolean, actorAddress: string, sign?: SignFn): Promise<{ group: Group }> =>
     call(
       async () => {
-        const auth = await signedAuth(sign, "set-auto-run", actorAddress, [
+        const auth = await signedAuth(sign, "set-auto-pay", actorAddress, [
           `Group: ${id}`,
-          `AutoRun: ${enabled ? "on" : "off"}`,
+          `Auto-pay: ${enabled ? "on" : "off"}`,
         ]);
         const body = await request<{ group: ServiceGroup }>(
-          `/groups/${encodeURIComponent(id)}/auto-run`,
+          `/groups/${encodeURIComponent(id)}/auto-pay`,
           {
             method: "POST",
             headers: employerHeaders(actorAddress),
@@ -940,7 +942,7 @@ export const api = {
         );
         // Demo receipts show the last 5 paydays only: 5 people and
         // tip lines per payday is 25 payslips. User groups load in
-        // full so held shares are never hidden.
+        // full so money waiting to collect are never hidden.
         const slips = await fetchPayslips(
           id,
           body.group.name === "Demo crew" ? 25 : undefined,
@@ -958,7 +960,7 @@ export const api = {
       async () => {
         if (!input.employerAddress.trim()) {
           throw new ApiError(
-            "Get a test wallet or connect your wallet first. The group needs an employer wallet address.",
+            "Get a test wallet or connect your wallet first. The group needs a group owner wallet address.",
             "validation",
             400,
           );
@@ -970,10 +972,10 @@ export const api = {
         const firstPaydayAt = Date.parse(input.firstPaydayAt);
         const auth = await signedAuth(input.sign, "create-group", input.employerAddress, [
           `Name: ${input.name}`,
-          `PeriodSeconds: ${input.periodSeconds}`,
-          `FirstPaydayAt: ${firstPaydayAt}`,
-          `RunnerTipBaseUnits: ${centsToBaseUnits(input.runnerTipCents)}`,
-          `People: ${peoplePayload.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${person.amountBaseUnits}`).join(";")}`,
+          `Payday every: ${input.periodSeconds} seconds`,
+          `First payday: ${firstPaydayAt}`,
+          `Payday tip: ${(input.runnerTipCents / 100).toFixed(2)} ${ASSET}`,
+          `People: ${peoplePayload.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${(Number(BigInt(person.amountBaseUnits) / 1000000n) / 100).toFixed(2)} ${ASSET}`).join(";")}`,
         ]);
         const body = await request<{ group: ServiceGroup }>("/groups", {
           method: "POST",
@@ -1000,9 +1002,9 @@ export const api = {
           {
             method: "POST",
             body: JSON.stringify({
-              auth: await signedAuth(sign, "fund-group", actorAddress, [
+              auth: await signedAuth(sign, "add-money", actorAddress, [
                 `Group: ${id}`,
-                `AmountBaseUnits: ${centsToBaseUnits(amountCents)}`,
+                `Amount: ${(amountCents / 100).toFixed(2)} ${ASSET}`,
               ]),
               from: actorAddress || "web funder",
               amountBaseUnits: centsToBaseUnits(amountCents),
@@ -1023,9 +1025,9 @@ export const api = {
             method: "POST",
             headers: employerHeaders(actorAddress),
             body: JSON.stringify({
-              auth: await signedAuth(sign, "withdraw", actorAddress, [
+              auth: await signedAuth(sign, "take-spare-money-out", actorAddress, [
                 `Group: ${id}`,
-                `AmountBaseUnits: ${centsToBaseUnits(amountCents)}`,
+                `Amount: ${(amountCents / 100).toFixed(2)} ${ASSET}`,
               ]),
               amountBaseUnits: centsToBaseUnits(amountCents),
             }),
@@ -1052,7 +1054,7 @@ export const api = {
             body: JSON.stringify({
               auth: await signedAuth(sign, "add-person", actorAddress, [
                 `Group: ${id}`,
-                `Person: ${person.name}|${personFields(person.name, person.address).ckbAddress ?? personFields(person.name, person.address).payeeNodePubkey ?? personFields(person.name, person.address).invoice ?? ""}|${centsToBaseUnits(person.amountCents)}`,
+                `Person: ${person.name}|${personFields(person.name, person.address).ckbAddress ?? personFields(person.name, person.address).payeeNodePubkey ?? personFields(person.name, person.address).invoice ?? ""}|${(person.amountCents / 100).toFixed(2)} ${ASSET}`,
               ]),
               ...personFields(person.name, person.address),
               amountBaseUnits: centsToBaseUnits(person.amountCents),
@@ -1074,7 +1076,7 @@ export const api = {
     call(
       async () => {
         // Empty strings clear the identity fields not in use, so changing a
-        // wallet address to a node identity, or back, does not leave the
+        // wallet address to a wallet address, or back, does not leave the
         // old one stored beside the new one.
         const sorted =
           patch.address !== undefined
@@ -1095,10 +1097,10 @@ export const api = {
             body: JSON.stringify({
               auth: await signedAuth(sign, "update-person", actorAddress, [
                 `Group: ${id}`,
-                `PersonId: ${personId}`,
+                `Person: ${personId}`,
                 `Name: ${patch.name ?? ""}`,
                 `Address: ${fields.ckbAddress ?? fields.payeeNodePubkey ?? fields.invoice ?? ""}`,
-                `AmountBaseUnits: ${patch.amountCents !== undefined ? centsToBaseUnits(patch.amountCents) : ""}`,
+                `Amount: ${patch.amountCents !== undefined ? `${(patch.amountCents / 100).toFixed(2)} ${ASSET}` : ""}`,
               ]),
               ...fields,
               name: patch.name,
@@ -1126,7 +1128,7 @@ export const api = {
             body: JSON.stringify({
               auth: await signedAuth(sign, "remove-person", actorAddress, [
                 `Group: ${id}`,
-                `PersonId: ${personId}`,
+                `Person: ${personId}`,
               ]),
             }),
           },
@@ -1175,9 +1177,9 @@ export const api = {
             method: "POST",
             headers: employerHeaders(actorAddress),
             body: JSON.stringify({
-              auth: await signedAuth(sign, "handover-start", actorAddress, [
+              auth: await signedAuth(sign, "pass-group-start", actorAddress, [
                 `Group: ${id}`,
-                `NewEmployer: ${newEmployerAddress}`,
+                `New owner: ${newEmployerAddress}`,
               ]),
               newEmployer: newEmployerAddress,
             }),
@@ -1197,7 +1199,7 @@ export const api = {
             method: "POST",
             headers: employerHeaders(actorAddress),
             body: JSON.stringify({
-              auth: await signedAuth(sign, "handover-cancel", actorAddress, [`Group: ${id}`]),
+              auth: await signedAuth(sign, "pass-group-cancel", actorAddress, [`Group: ${id}`]),
             }),
           },
         );
@@ -1214,7 +1216,7 @@ export const api = {
           {
             method: "POST",
             body: JSON.stringify({
-              auth: await signedAuth(sign, "handover-accept", actorAddress, [`Group: ${id}`]),
+              auth: await signedAuth(sign, "pass-group-accept", actorAddress, [`Group: ${id}`]),
               newEmployer: actorAddress,
             }),
           },
@@ -1242,7 +1244,7 @@ export const api = {
             group: ServiceGroup;
           }>(`/groups/${encodeURIComponent(id)}/run`, {
             method: "POST",
-            body: JSON.stringify({ runner: runnerAddress || "web runner" }),
+            body: JSON.stringify({ runner: runnerAddress || "someone else" }),
           });
           const group = mapGroup(body.group, body.payslips);
           return {
@@ -1280,8 +1282,8 @@ export const api = {
 
   /*
     The web app collects by person, the service collects one payslip
-    at a time. The oldest held payslip for that person is collected
-    first, so repeated collects work through held shares in order.
+    at a time. The oldest waiting receipt for that person is collected
+    first, so repeated collects work through money waiting to collect in order.
   */
   collectHeld: (id: string, personId: string, actorAddress: string, sign?: SignFn): Promise<{ group: Group; payslip: Payslip }> =>
     call(
@@ -1294,20 +1296,20 @@ export const api = {
           .sort((a, b) => a.period - b.period || a.timestamp - b.timestamp)[0];
         if (!held) {
           throw new ApiError(
-            "There is no held pay to collect for this person.",
+            "There is no waiting money to collect for this person.",
             "conflict",
             409,
           );
         }
         const body = await request<{ payslip: ServicePayslip; group: ServiceGroup }>(
-          `/groups/${encodeURIComponent(id)}/collect-held`,
+          `/groups/${encodeURIComponent(id)}/collect-waiting-money`,
           {
             method: "POST",
             body: JSON.stringify({
               auth: actorAddress.startsWith("ckt1")
-                ? await signedAuth(sign, "collect-held", actorAddress, [
+                ? await signedAuth(sign, "collect-waiting-money", actorAddress, [
                     `Group: ${id}`,
-                    `Payslip: ${held.id}`,
+                    `Receipt: ${held.id}`,
                   ])
                 : undefined,
               payslipId: held.id,
@@ -1390,7 +1392,7 @@ function refreshDerived(g: DemoGroup): DemoGroup {
   const msLeft = new Date(g.nextPaydayAt).getTime() - Date.now();
   g.scheduleLocked = g.status === "open" && msLeft <= 60_000;
   g.scheduleLockReason = g.scheduleLocked
-    ? "Payday is due or under a minute away, so the people list is locked until it runs. This stops anyone changing amounts at the last second."
+    ? "Payday is due or under a minute away, so the people list cannot change until it runs. This stops anyone changing amounts at the last second."
     : null;
   return g;
 }
@@ -1427,7 +1429,7 @@ function seedDemo(): DemoGroup[] {
     runnerAddress: runner,
   }));
   const ledger: LedgerEntry[] = [
-    { id: "led-fund", at: new Date(now - 10 * 60_000).toISOString(), kind: "fund", amountCents: 355355, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer funded the group" },
+    { id: "led-fund", at: new Date(now - 10 * 60_000).toISOString(), kind: "fund", amountCents: 355355, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Group owner put money in" },
     ...payslips.map((s, i) => ({
       id: `led-pay-${i}`,
       at: lastAt,
@@ -1438,9 +1440,9 @@ function seedDemo(): DemoGroup[] {
       explorerUrl: null,
       runnerAddress: runner,
       runnerKind: "ours" as const,
-      note: s.status === "held" ? "Share held, wallet could not be reached" : null,
+      note: s.status === "held" ? "Could not be sent yet, kept safe" : null,
     })),
-    { id: "led-tip", at: lastAt, kind: "tip", amountCents: 5, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: runner, runnerKind: "ours", note: "Runner tip" },
+    { id: "led-tip", at: lastAt, kind: "tip", amountCents: 5, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: runner, runnerKind: "ours", note: "Payday tip" },
   ];
   const g: DemoGroup = {
     id: "demo",
@@ -1452,7 +1454,7 @@ function seedDemo(): DemoGroup[] {
     nextPaydayAt: new Date(now + 5_000).toISOString(),
     lastPaydayAt: lastAt,
     runnerTipCents: 5,
-    balanceCents: 355355,
+    balanceCents: 355055,
     owedCents: 0,
     heldCents: 0,
     freeCents: 0,
@@ -1533,17 +1535,17 @@ const demo = {
     if (amountCents <= 0) throw new ApiError("Enter an amount above zero.");
     g.balanceCents += amountCents;
     g.fundedCents += amountCents;
-    g.ledger.push({ id: uid("led"), at: new Date().toISOString(), kind: "fund", amountCents, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer funded the group" });
+    g.ledger.push({ id: uid("led"), at: new Date().toISOString(), kind: "fund", amountCents, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Group owner put money in" });
     return publicGroup(g);
   },
   withdraw: (id: string, amountCents: number): Group => {
     const g = findDemo(id);
     if (amountCents <= 0) throw new ApiError("Enter an amount above zero.");
     if (amountCents > g.freeCents)
-      throw new ApiError("That is more than the free balance. Money owed for the next payday and held shares cannot be withdrawn.");
+      throw new ApiError("That is more than the money left. Money set aside for the next payday and money waiting to collect cannot be taken out.");
     g.balanceCents -= amountCents;
     g.withdrawnCents += amountCents;
-    g.ledger.push({ id: uid("led"), at: new Date().toISOString(), kind: "withdraw", amountCents, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Employer withdrew free balance" });
+    g.ledger.push({ id: uid("led"), at: new Date().toISOString(), kind: "withdraw", amountCents, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Group owner took spare money out" });
     return publicGroup(g);
   },
   addPerson: (id: string, person: { name: string; address: string; amountCents: number }): Group => {
@@ -1566,14 +1568,14 @@ const demo = {
     if (g.scheduleLocked) throw new ApiError(g.scheduleLockReason ?? "The people list is locked right now.");
     const p = g.people.find((x) => x.id === personId);
     if (!p) throw new ApiError("That person is not in this group.");
-    if (p.heldCents > 0) throw new ApiError(`${p.name} still has held pay to collect. It must be collected before removal.`);
+    if (p.heldCents > 0) throw new ApiError(`${p.name} still has waiting money to collect. It must be collected before removal.`);
     p.active = false;
     return publicGroup(g);
   },
   closeGroup: (id: string, confirmation: string): Group => {
     const g = findDemo(id);
     if (confirmation.trim() !== g.name) throw new ApiError("Type the group name exactly to close it.");
-    if (g.heldCents > 0) throw new ApiError("People still have held pay to collect. The group cannot close until every held share is collected.");
+    if (g.heldCents > 0) throw new ApiError("People still have waiting money to collect. The group cannot close until every money waiting is collected.");
     g.status = "closed";
     return publicGroup(g);
   },
@@ -1584,7 +1586,7 @@ const demo = {
   },
   cancelHandover: (id: string): Group => {
     const g = findDemo(id);
-    if (!g.pendingEmployerAddress) throw new ApiError("There is no handover waiting to cancel.");
+    if (!g.pendingEmployerAddress) throw new ApiError("There is no group pass waiting to cancel.");
     g.pendingEmployerAddress = null;
     return publicGroup(g);
   },
@@ -1604,7 +1606,7 @@ const demo = {
       const secs = Math.ceil((new Date(g.nextPaydayAt).getTime() - now) / 1000);
       return {
         ok: false,
-        reason: `Payday is not due yet. The next one lands in ${secs} seconds. Nothing was signed and nobody was paid twice.`,
+        reason: `Payday is not due yet. The next one lands in ${secs} seconds. Nobody was paid twice.`,
         payslips: [],
         tipCents: 0,
         nextPaydayAt: g.nextPaydayAt,
@@ -1614,14 +1616,14 @@ const demo = {
     if (g.balanceCents - g.heldCents < need)
       return {
         ok: false,
-        reason: "The group balance does not cover this payday plus the runner tip. Fund the group, then run payday again.",
+        reason: "The group does not hold enough for this payday plus the tip. Add money, then press Run payday again.",
         payslips: [],
         tipCents: 0,
         nextPaydayAt: g.nextPaydayAt,
       };
     g.periodIndex += 1;
     const at = new Date().toISOString();
-    const runner = runnerAddress || "demo runner";
+    const runner = runnerAddress || "someone else";
     const slips: Payslip[] = [];
     for (const p of g.people.filter((x) => x.active)) {
       const held = p.id === "p-ibrahim";
@@ -1652,12 +1654,12 @@ const demo = {
         id: uid("led"), at, kind: held ? "held" : "pay", amountCents: p.amountCents,
         personName: p.name, paymentHash: slip.paymentHash, explorerUrl: null,
         runnerAddress: runner, runnerKind: "outside",
-        note: held ? "Share held, wallet could not be reached" : null,
+        note: held ? "Could not be sent yet, kept safe" : null,
       });
     }
     if (g.runnerTipCents > 0) {
       const tipSlip: Payslip = {
-        kind: "tip", id: uid("slip"), groupId: g.id, personId: "", personName: "Runner tip",
+        kind: "tip", id: uid("slip"), groupId: g.id, personId: "", personName: "Payday tip",
         address: runner, periodIndex: g.periodIndex, amountCents: g.runnerTipCents,
         status: "paid", at, paymentHash: hash(), explorerUrl: null, runnerAddress: runner,
       };
@@ -1665,7 +1667,7 @@ const demo = {
       g.payslips.push(tipSlip);
       g.balanceCents -= g.runnerTipCents;
       g.tipPaidCents += g.runnerTipCents;
-      g.ledger.push({ id: uid("led"), at, kind: "tip", amountCents: g.runnerTipCents, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: runner, runnerKind: "outside", note: "Runner tip" });
+      g.ledger.push({ id: uid("led"), at, kind: "tip", amountCents: g.runnerTipCents, personName: null, paymentHash: hash(), explorerUrl: null, runnerAddress: runner, runnerKind: "outside", note: "Payday tip" });
     }
     g.lastPaydayAt = at;
     g.nextPaydayAt = new Date(now + g.periodSeconds * 1000).toISOString();
@@ -1675,7 +1677,7 @@ const demo = {
   collectHeld: (id: string, personId: string): { group: Group; payslip: Payslip } => {
     const g = findDemo(id);
     const p = g.people.find((x) => x.id === personId);
-    if (!p || p.heldCents <= 0) throw new ApiError("There is no held pay to collect for this person.");
+    if (!p || p.heldCents <= 0) throw new ApiError("There is no waiting money to collect for this person.");
     const amount = p.heldCents;
     p.heldCents = 0;
     g.balanceCents -= amount;
@@ -1687,7 +1689,7 @@ const demo = {
       at: new Date().toISOString(), paymentHash: hash(), explorerUrl: null, runnerAddress: null,
     };
     g.payslips.push(slip);
-    g.ledger.push({ id: uid("led"), at: slip.at, kind: "collected", amountCents: amount, personName: p.name, paymentHash: slip.paymentHash, explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Held pay collected" });
+    g.ledger.push({ id: uid("led"), at: slip.at, kind: "collected", amountCents: amount, personName: p.name, paymentHash: slip.paymentHash, explorerUrl: null, runnerAddress: null, runnerKind: null, note: "Waiting money collected" });
     return { group: publicGroup(g), payslip: slip };
   },
   payslips: (id: string, address?: string): Payslip[] => {
@@ -1723,29 +1725,29 @@ const demo = {
     const checks: ProofCheck[] = [
       {
         id: "paid-once",
-        label: "Everyone was paid once, in order",
+        label: "Everyone paid once, in order",
         passed: paidOnce && inOrder,
         detail: `${periods.length} payday${periods.length === 1 ? "" : "s"} on record. No person appears twice in the same payday, and payday numbers run in order with no gaps.`,
       },
       {
         id: "payslip-match",
-        label: "Every payslip matches a payment record",
+        label: "Every receipt matches a payment",
         passed: slipsMatchLedger,
-        detail: "Each paid payslip was matched by payment hash and amount against the ledger below.",
+        detail: "Each paid receipt matches the payment list below by amount and payment record.",
       },
       {
         id: "every-cent",
-        label: "Every cent is accounted for",
+        label: "Where every amount went",
         passed: fundedNet === accounted,
-        detail: "Funded money equals paid plus held plus runner tips plus free balance plus money owed for the next payday.",
+        detail: "Money put in matches money paid out, money waiting, payday tips, money left, and money set aside for the next payday.",
       },
       {
         id: "second-run",
-        label: "A second run right now would be refused",
+        label: "Pressing Run payday again now would be refused",
         passed: !due,
         detail: due
-          ? "Payday is due right now, so a run would go through. Run it once, then come back: the second run must be refused."
-          : "The next payday has not landed yet, so running payday now is refused and nobody can be paid twice.",
+          ? "Payday is due right now, so pressing Run payday would pay it. Press once, then come back: the second press must be refused."
+          : "The next payday has not landed yet, so pressing Run payday now is refused and nobody can be paid twice.",
       },
     ];
     return {

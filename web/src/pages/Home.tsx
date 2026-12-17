@@ -57,19 +57,19 @@ export default function Home() {
     try {
       const result = await api.runPayday(group.id, wallet.address ?? "");
       if (!result.ok) {
-        setMessage({ kind: "plain", text: result.reason ?? "Payday could not run." });
+        setMessage({ kind: "plain", text: result.reason ?? "Payday could not be paid." });
       } else {
         setJustRan(true);
         const paid = result.payslips.filter((s) => s.status === "paid").length;
         const held = result.payslips.filter((s) => s.status === "held").length;
         setMessage({
           kind: "good",
-          text: `Payday ran. ${paid} ${paid === 1 ? "person was" : "people were"} paid${held ? `, ${held} share${held === 1 ? " is" : "s are"} held safe to collect` : ""}. Runner tip: ${rusd(result.tipCents)} ${ASSET}. Run it again and it will be refused, because nobody gets paid twice.`,
+          text: `Payday done. ${paid} ${paid === 1 ? "person was" : "people were"} paid${held ? `, ${held} ${held === 1 ? "person has money" : "people have money"} waiting to collect` : ""}. Payday tip: ${rusd(result.tipCents)} ${ASSET}. Pressing again will not pay anyone twice.`,
         });
       }
       await load();
     } catch (e) {
-      setMessage({ kind: "plain", text: e instanceof Error ? e.message : "Payday could not run." });
+      setMessage({ kind: "plain", text: e instanceof Error ? e.message : "Payday could not be paid." });
     } finally {
       setRunning(false);
     }
@@ -87,7 +87,7 @@ export default function Home() {
         <div className="mx-auto grid max-w-[1240px] gap-4 px-3 pb-8 pt-3 sm:px-4 sm:pb-10 sm:pt-4 lg:grid-cols-[1fr_1.15fr] lg:gap-6">
           <div className="box order-2 flex flex-col justify-center p-5 sm:p-8 lg:order-1">
             <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">
-              Scheduled payday · Fiber testnet · {ASSET}
+              Scheduled payday · test version · {ASSET}
             </p>
             <h1 className="mt-3 font-display text-[38px] font-black uppercase leading-[0.98] tracking-tight text-pine-ink sm:mt-4 sm:text-[64px]">
               Payday that
@@ -95,9 +95,9 @@ export default function Home() {
               <span className="text-pine">runs itself.</span>
             </h1>
             <p className="mt-3 max-w-md text-base leading-relaxed text-pine-ink/75 sm:mt-5 sm:text-lg">
-              Put your group and their amounts in once. Fund it. Payday runs automatically when the
-              countdown lands, everyone paid once, in order, with a payslip to prove it. Anyone can
-              also run it manually and earn the runner tip.
+              Put your group and their amounts in once. Put money in. Payday runs automatically when the
+              countdown lands, everyone paid once, in order, with a receipt to prove it. Anyone can
+              also press Run payday and earn the payday tip.
             </p>
             <div className="mt-5 flex flex-wrap gap-2.5 sm:mt-7 sm:gap-3">
               {wallet.address ? (
@@ -126,7 +126,7 @@ export default function Home() {
             {!wallet.address && (
               <p className="mt-3 max-w-md text-sm leading-relaxed text-pine-ink/65">
                 Test wallet: one click, made in this browser and stored in this
-                browser only, test money topped up automatically to 10001 test{" "}
+                browser only, test money refilled automatically to 10001 test{" "}
                 {ASSET} once a day. Or{" "}
                 <button
                   onClick={wallet.connect}
@@ -183,7 +183,7 @@ export default function Home() {
                     </p>
                   </div>
                   <div className="text-left sm:text-right">
-                    <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Free balance covers</p>
+                    <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Money left covers</p>
                     <p className="font-display text-3xl font-black uppercase leading-none sm:text-4xl">
                       {group.runwayPaydays.toLocaleString()} <span className="text-xl font-bold">paydays</span>
                     </p>
@@ -191,8 +191,8 @@ export default function Home() {
                       {rusd(group.balanceCents)} {ASSET} in the group
                     </p>
                     <p className="mt-1 text-sm font-bold text-cream/85">
-                      Auto-run {group.autoRun ? "on" : "off"}
-                      {group.owedPeriods > 0 ? ` · ${group.owedPeriods} period${group.owedPeriods === 1 ? "" : "s"} owed` : ""}
+                      Auto-pay {group.autoRun ? "on" : "off"}
+                      {group.owedPeriods > 0 ? ` · ${group.owedPeriods} payday${group.owedPeriods === 1 ? "" : "s"} waiting` : ""}
                     </p>
                   </div>
                 </div>
@@ -206,7 +206,7 @@ export default function Home() {
                       </span>
                       {p.heldCents > 0 && (
                         <span className="whitespace-nowrap rounded-none border border-cream/50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
-                          <span className="hidden sm:inline">{rusd(p.heldCents)} </span>held
+                          <span className="hidden sm:inline">{rusd(p.heldCents)} </span>waiting
                         </span>
                       )}
                       <span className="ml-auto whitespace-nowrap font-mono text-lg font-bold tabular-nums">
@@ -226,8 +226,8 @@ export default function Home() {
                   </button>
                   <p className="text-sm leading-snug text-cream/75">
                     {group.autoRun
-                      ? "Auto-run is on, payday pays itself. Anyone can also run it manually for the tip"
-                      : "Auto-run is off. Anyone can run it manually"}{" "}
+                      ? "Auto-pay is on, payday pays itself. Anyone can also press Run payday for the tip"
+                      : "Auto-pay is off. Anyone can press Run payday"}{" "}
                     {rusd(group.runnerTipCents)} {ASSET}.
                     {!wallet.address && " No wallet needed to look around."}
                   </p>
@@ -253,14 +253,14 @@ export default function Home() {
         <section className="mx-auto max-w-[1240px] px-3 pb-8 sm:px-4 sm:pb-10">
           <div className="box flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <h2 className="text-[15px] font-extrabold uppercase tracking-[0.04em] text-pine-ink">
-              Last payday #{lastPeriod}, payslip by payslip
+              Last payday #{lastPeriod}, receipt by receipt
               {group?.name === "Demo crew" ? " · demo pays every 5 seconds, last 5 paydays on the group page" : ""}
             </h2>
             <button
               onClick={() => group && go(`/proof/${group.id}`)}
               className="text-sm font-bold text-pine underline decoration-pine/40 underline-offset-4 hover:decoration-pine"
             >
-              Check every cent on the proof page
+              Check every payment
             </button>
           </div>
           <div className="mt-4 grid gap-4 sm:mt-5 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
@@ -274,9 +274,9 @@ export default function Home() {
       <section className="mx-auto max-w-[1240px] px-3 pb-8 sm:px-4 sm:pb-10">
         <div className="stagger grid gap-4 sm:gap-5 md:grid-cols-3">
           {[
-            ["1. Set the group", "Names, wallet addresses or node identities, amounts, and how often payday lands. Two minutes or two weeks, your call."],
-            ["2. Fund it once", "Money owed for the next payday is set aside. Held shares stay safe. Only the free balance can come back out."],
-            ["3. Payday runs itself", "Auto-run pays everyone once, in order, when the time lands. Anyone can also run it manually for the tip. A second run is refused. Payslips prove the rest."],
+            ["1. Set the group", "Names, wallet addresses, amounts, and how often payday lands. Two minutes or two weeks, your call."],
+            ["2. Put money in once", "Money for the next payday is set aside. Money that could not be sent stays safe. Only spare money can come back out."],
+            ["3. Payday runs itself", "Auto-pay pays everyone once, in order, when the time lands. Anyone can also press Run payday for the tip. A second press is refused. Receipts prove the rest."],
           ].map(([title, body]) => (
             <article key={title} className="box">
               <h3 className="box-head text-pine-ink">{title}</h3>

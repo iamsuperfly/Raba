@@ -12,20 +12,20 @@ Raba is scheduled payday on Fiber testnet (CKB testnet, Aggron). The live
 demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed
 following organiser guidance because the RUSD faucet is down. It is not
 RUSD and not USDC. Raba is RUSD ready when the faucet returns: the asset
-is config, with the same 8 decimals. Auto-run is on by default: the service
+is config, with the same 8 decimals. Auto-pay is on by default: the service
 checks due groups every second and runs payday itself, tip to the Raba
-service runner. Anyone who runs it manually earns the tip instead, so
+auto-pay. Anyone who runs it manually earns the tip instead, so
 payday never waits for the employer to be online. The employer can pause
-auto-run with a wallet signature.
+auto-pay with a wallet signature.
 
 ## The two minute judge path
 
 1. Open https://raba-payday.vercel.app . A live payday group is on the
    first screen, with its people,
-   amounts, countdown to the next payday, auto-run on, and how many future
+   amounts, countdown to the next payday, auto-pay on, and how many future
    paydays the free balance covers beyond money owed or held. No wallet is
    needed to look.
-2. The demo countdown is 5 seconds. Watch it land: auto-run pays everyone
+2. The demo countdown is 5 seconds. Watch it land: auto-pay pays everyone
    and payslips stamp PAID, or HELD if that share could not be delivered.
    Demo receipts show the last 5 paydays only. If a period is due, anyone
    can also press Run payday manually and earn the tip.
@@ -107,13 +107,13 @@ The Raba node address on CKB testnet is
   once per period, missed periods oldest first, held shares, owed money that
   the employer cannot withdraw, free balance withdrawal only, people changes
   only between paydays, close with started paydays still running, and
-  two-step employer handover, and the automatic runner that checks due
+  two-step employer handover, and the auto-payner that checks due
   groups every second. It pays through a local Fiber node (fnn) JSON-RPC
-  endpoint. 64 tests cover the rules, including auto-run, auto top-up,
+  endpoint. 64 tests cover the rules, including auto-pay, auto top-up,
   demo history pruning and concurrent runs.
 - `web/` is the app: home with the live group, create group, group page with
-  employer panel with auto-run toggle and payslips, My Groups with
-  countdowns, auto-run state, owed periods and free balance covers,
+  employer panel with auto-pay toggle and payslips, My Groups with
+  countdowns, auto-pay state, owed periods and free balance covers,
   proof page, docs. Get test wallet is the primary one-click route.
   Connect existing wallet is the secondary route: JoyID Passkey first,
   MetaMask second and SubWallet when CCC offers it, on CKB testnet. The
@@ -206,12 +206,12 @@ already answers:
    payer to receiver when the demo group needs more cover than the
    channel holds, then waits for ChannelReady.
 5. Keeps the demo crew group funded through the service API: four
-   people at 1.20, 0.95, 0.80 and 0.55, a 0.05 runner tip, a
+   people at 1.20, 0.95, 0.80 and 0.55, a 0.05 payday tip, a
    5 second period, funded for 1,001 paydays (3,553.55), which the
    10,000 TUSD channel can always pay. Every person pays to the
    demo crew node, so keysend settles for real, in parallel so a
    payday lands inside its 5 seconds. The bootstrap rechecks every
-   minute and stays ready through a routine recheck, so auto-run
+   minute and stays ready through a routine recheck, so auto-pay
    never pauses for it; only a real node or channel failure drops
    health back to bootstrapping. On each recheck: it tops the group back up to 1,000 paydays of runway
    before it drops below 800, opening a fresh channel first when
@@ -256,11 +256,11 @@ the Render service, with no serverless functions.
 ## Rules in plain words
 
 - 1 to 100 people per group, your own period from 60 seconds to 366 days,
-  runner tip 0 to 10 in the group asset: TUSD in the live demo, RUSD when
+  payday tip 0 to 10 in the group asset: TUSD in the live demo, RUSD when
   it returns. The 5 second period is the live demo only.
 - Payday runs automatically by default, checked every second, tip to the
-  Raba service runner. Anyone can also run a due payday manually and earn
-  the tip. Employer can pause auto-run with a signature. Each person is
+  Raba auto-pay. Anyone can also run a due payday manually and earn
+  the tip. Employer can pause auto-pay with a signature. Each person is
   paid exactly once per period, in order. Missed periods are paid oldest
   first.
 - A failed share is held for that person only to collect. Everyone else is

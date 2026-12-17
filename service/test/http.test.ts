@@ -74,7 +74,7 @@ test("full payday flow over HTTP", async () => {
       { "x-employer-address": "ckt1employer" },
     );
     assert.equal(tooMuch.status, 409);
-    assert.match(tooMuch.json.error, /free balance/);
+    assert.match(tooMuch.json.error, /spare money/);
 
     const run = await call(base, "POST", `/groups/${id}/run`, { runner: "ckt1runner" });
     assert.equal(run.status, 200);
@@ -125,7 +125,7 @@ test("HTTP validation and employer checks return plain errors", async () => {
       employer: "ckt1stranger",
     });
     assert.equal(notEmployer.status, 403);
-    assert.match(notEmployer.json.error, /Only the employer/);
+    assert.match(notEmployer.json.error, /Only the group owner/);
 
     const handover = await call(base, "POST", `/groups/${id}/handover/start`, {
       employer: "ckt1employer",

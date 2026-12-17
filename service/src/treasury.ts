@@ -1,7 +1,7 @@
 // On-chain test dollar treasury. The service holds a CKB testnet
 // treasury key from the environment only, mints more TUSD when its
 // balance runs low (test money, unlimited supply, stated plainly), and
-// sends TUSD to wallet addresses for auto top-ups, tips, held
+// sends TUSD to wallet addresses for auto refills, tips, held
 // shares and withdrawals. The key never enters the repo, logs or
 // responses.
 import { ccc } from "@ckb-ccc/core";
@@ -10,12 +10,12 @@ import { DomainError } from "./types.ts";
 
 export interface Treasury {
   send(address: string, amountBaseUnits: bigint, description: string): Promise<{ txHash: string }>;
-  // Live on-chain TUSD balance for an address, read from xUDT cells.
+  // Live in your wallet TUSD balance for an address, read from xUDT cells.
   balanceOf(address: string): Promise<bigint>;
 }
 
 // Test money supply is unlimited and stated plainly. Mint in large
-// cells so auto top-ups and the demo channel never wait on supply.
+// cells so auto refills and the demo channel never wait on supply.
 const MINT_BASE_UNITS = 1_000_000n * 100_000_000n; // 1000000 TUSD
 const LOW_BASE_UNITS = 100_010n * 100_000_000n;
 
@@ -88,7 +88,7 @@ export class CkbTreasury implements Treasury {
     try {
       lock = (await ccc.Address.fromString(address, this.client)).script;
     } catch {
-      throw new DomainError("That wallet address is not a CKB testnet address.", 400);
+      throw new DomainError("That wallet address does not look right for this test version.", 400);
     }
     return this.balance(await this.typeScript(), lock);
   }
@@ -103,7 +103,7 @@ export class CkbTreasury implements Treasury {
       try {
         recipientLock = (await ccc.Address.fromString(address, this.client)).script;
       } catch {
-        throw new DomainError("That wallet address is not a CKB testnet address.", 400);
+        throw new DomainError("That wallet address does not look right for this test version.", 400);
       }
       const typeScript = await this.typeScript();
       await this.mintIfLow(typeScript, amountBaseUnits);

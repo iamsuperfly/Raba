@@ -3,7 +3,7 @@ import { ccc, Provider, useCcc, useSigner } from "@ckb-ccc/connector-react";
 
 /*
   The CCC connector itself. Loaded lazily by wallet.tsx so the wallet code
-  never slows the first screen. JoyID Passkey first, MetaMask second, SubWallet when CCC offers it, on CKB testnet.
+  never slows the first screen. JoyID Passkey first, MetaMask second, SubWallet when CCC offers it, .
 */
 
 interface BridgeState {

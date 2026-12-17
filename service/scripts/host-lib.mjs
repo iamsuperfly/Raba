@@ -74,7 +74,7 @@ export const CKB_RPC_URL = "https://testnet.ckbapp.dev/";
 export const CKB_FAUCET_URL = "https://faucet-api.nervos.org/claim_events";
 
 // One payday for the seeded demo group: 1.20 + 0.95 + 0.80 + 0.55 in
-// people, plus a 0.05 runner tip, is 3.55. The demo period is
+// people, plus a 0.05 payday tip, is 3.55. The demo period is
 // 5 seconds. The group is seeded sane, about 1,000 paydays of
 // runway (3,553.55 with the first payday owed), not hundreds of
 // thousands: a balance like 709,577 covering 199,863 paydays reads
@@ -502,7 +502,7 @@ export function planDemoRunway(groups, employerAddress, receiverPubkey, now = Da
 }
 
 // Bootstrap status during the once-a-minute recheck. Once ready,
-// stay ready: the service gates auto-run on ready, so flipping to
+// stay ready: the service gates auto-pay on ready, so flipping to
 // bootstrapping for every routine recheck pauses the 5 second demo
 // payday each minute and owed periods pile up. Downgrade only on a
 // real failure: a node or channel failure marked downgrade, or

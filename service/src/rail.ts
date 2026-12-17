@@ -52,10 +52,10 @@ export class FakeRail implements PaymentRail {
     ];
     if (this.failNext > 0) {
       this.failNext -= 1;
-      return { ok: false, reason: "Payment failed on the test rail." };
+      return { ok: false, reason: "This test payment could not be sent." };
     }
     if (identities.some((value) => value !== "" && this.failFor.has(value))) {
-      return { ok: false, reason: "Payment failed on the test rail." };
+      return { ok: false, reason: "This test payment could not be sent." };
     }
     this.counter += 1;
     const paymentHash =

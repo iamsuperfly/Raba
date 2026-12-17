@@ -4,11 +4,11 @@ import { GhostButton, Notice, Stamp, go } from "../components/ui";
 import { ASSET, dateTime, rusd, shortAddress } from "../lib";
 
 const KIND_LABEL: Record<string, string> = {
-  fund: "Funded",
+  fund: "Money put in",
   pay: "Paid",
-  held: "Held",
-  tip: "Runner tip",
-  withdraw: "Withdrawn",
+  held: "Waiting to collect",
+  tip: "Payday tip",
+  withdraw: "Taken out",
   collected: "Collected",
 };
 
@@ -28,7 +28,7 @@ export default function ProofPage({ id }: { id: string }) {
       setCheckedAt(new Date().toISOString());
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The proof could not be loaded.");
+      setError(e instanceof Error ? e.message : "The payment check could not load.");
     } finally {
       setBusy(false);
     }
@@ -41,7 +41,7 @@ export default function ProofPage({ id }: { id: string }) {
   const downloadCsv = () => {
     if (!proof || !group) return;
     const rows = [
-      ["at", "kind", "person", "amount_rusd", "payment_hash", "runner", "runner_kind", "note"],
+      ["when", "what", "person", "amount", "payment_record", "pressed_by", "pressed_by_kind", "note"],
       ...proof.ledger.map((l) => [
         l.at,
         l.kind,
@@ -57,7 +57,7 @@ export default function ProofPage({ id }: { id: string }) {
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `raba-${group.id}-ledger.csv`;
+    a.download = `raba-${group.id}-payments.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -65,7 +65,7 @@ export default function ProofPage({ id }: { id: string }) {
   if (!group || !proof)
     return (
       <main className="mx-auto max-w-[1240px] px-4 py-20 text-center">
-        <p className="font-mono text-sm text-pine-ink/60">Running the checks...</p>
+        <p className="font-mono text-sm text-pine-ink/60">Checking the payments...</p>
         {error && <div className="mx-auto mt-4 max-w-md"><Notice kind="plain">{error}</Notice></div>}
       </main>
     );
@@ -81,10 +81,10 @@ export default function ProofPage({ id }: { id: string }) {
     group.name === "Demo crew" ? sortedLedger.slice(0, 30) : sortedLedger;
   const equation: [string, number][] = [
     ["Paid out", t.paidCents],
-    ["Held for people", t.heldCents],
-    ["Runner tips", t.tipCents],
-    ["Free balance", t.freeCents],
-    ["Owed next payday", t.owedCents],
+    ["Waiting to collect", t.heldCents],
+    ["Payday tips", t.tipCents],
+    ["Money left", t.freeCents],
+    ["Set aside for next payday", t.owedCents],
   ];
 
   return (
@@ -92,28 +92,28 @@ export default function ProofPage({ id }: { id: string }) {
       <div className="mx-auto max-w-[1240px] px-4 py-12 lg:py-8">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="max-w-3xl">
-            <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Proof</p>
+            <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Receipts</p>
             <h1 className="mt-3 font-display text-5xl font-black uppercase tracking-tight text-pine-ink">
               Do not trust it. <span className="italic text-pine">Check it.</span>
             </h1>
             <p className="mt-4 text-lg leading-relaxed text-pine-ink/75">
-              These checks run against the service data for{" "}
+              We check the payment records for{" "}
               <button className="font-bold text-pine underline decoration-pine/40 underline-offset-4" onClick={() => go(`/group/${group.id}`)}>
                 {group.name}
               </button>{" "}
-              every time this page loads. If a check fails, it says so plainly below.
+              every time this page loads. If anything does not match, it says so plainly below.
             </p>
-            {checkedAt && <p className="mt-2 font-mono text-xs text-pine-ink/55">Last checked {dateTime(checkedAt)}</p>}
+            {checkedAt && <p className="mt-2 font-mono text-xs text-pine-ink/55">Checked {dateTime(checkedAt)}</p>}
           </div>
           <div className="flex flex-col items-end gap-4">
             <span className="text-2xl">
-              <Stamp animate>{proof.verified ? "Verified" : "Not verified"}</Stamp>
+              <Stamp animate>{proof.verified ? "All matches" : "Does not match"}</Stamp>
             </span>
             <div className="flex gap-2">
               <GhostButton onClick={load} disabled={busy}>
-                {busy ? "Checking..." : "Re-run checks"}
+                {busy ? "Checking..." : "Check again"}
               </GhostButton>
-              <GhostButton onClick={downloadCsv}>Download CSV</GhostButton>
+              <GhostButton onClick={downloadCsv}>Download payment list</GhostButton>
             </div>
           </div>
         </div>
@@ -121,8 +121,7 @@ export default function ProofPage({ id }: { id: string }) {
         {!proof.verified && (
           <div className="mt-8">
             <Notice kind="plain">
-              <strong>Not verified.</strong> At least one check below did not pass. Read the failed
-              check for the plain reason before trusting this group with money.
+              <strong>Something does not match.</strong> Read the failed check below before trusting this group with money.
             </Notice>
           </div>
         )}
@@ -144,11 +143,10 @@ export default function ProofPage({ id }: { id: string }) {
           ))}
         </section>
 
-        <section className="dark-ledger mt-10 rounded-none bg-pine p-6 text-cream sm:p-8" aria-label="Every cent accounted">
-          <h2 className="font-display text-3xl font-black uppercase">Every cent, accounted for</h2>
+        <section className="dark-ledger mt-10 rounded-none bg-pine p-6 text-cream sm:p-8" aria-label="Where every amount went">
+          <h2 className="font-display text-3xl font-black uppercase">Where every amount went</h2>
           <p className="mt-2 max-w-2xl text-cream/80">
-            Funded money (after withdrawals of {rusd(t.withdrawnCents)} {ASSET}) must equal paid plus
-            held plus runner tips plus free balance plus money owed for the next payday.
+            Money put in (after taking out {rusd(t.withdrawnCents)} {ASSET}) must match money paid out, money waiting to collect, payday tips, money left for future paydays, and money set aside for the next payday.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-4 font-mono">
             <span className="rounded-none bg-cream px-4 py-3 text-pine">
@@ -171,14 +169,13 @@ export default function ProofPage({ id }: { id: string }) {
 
         <section className="mt-12" aria-labelledby="runners-h">
           <h2 id="runners-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink">
-            Who ran payday
+            Who pressed Run payday
           </h2>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
-            Payday does not wait on Raba. Our runner and outside runners are marked plainly, so you
-            can see whether anyone else has been able to run it.
+            Payday does not wait for Raba. Auto-pay and people who pressed Run payday are marked plainly.
           </p>
           {proof.runners.length === 0 ? (
-            <p className="mt-4 text-[15px] text-pine-ink/70">No payday has run yet, so there are no runners to list.</p>
+            <p className="mt-4 text-[15px] text-pine-ink/70">No payday has happened yet.</p>
           ) : (
             <ul className="stagger mt-5 divide-y divide-pine/15 border-y border-pine-ink">
               {proof.runners.map((r) => (
@@ -188,11 +185,11 @@ export default function ProofPage({ id }: { id: string }) {
                       r.kind === "ours" ? "bg-pine text-cream" : "border border-pine-ink text-pine"
                     }`}
                   >
-                    {r.kind === "ours" ? "Ours" : "Outside"}
+                    {r.kind === "ours" ? "Raba auto-pay" : "Someone else"}
                   </span>
                   <span className="font-mono text-sm text-pine-ink" title={r.address}>{shortAddress(r.address)}</span>
                   <span className="text-sm text-pine-ink/65">
-                    {r.runs} {r.runs === 1 ? "run" : "runs"} · last {dateTime(r.lastRunAt)}
+                    {r.runs} {r.runs === 1 ? "payday" : "paydays"} · last {dateTime(r.lastRunAt)}
                   </span>
                 </li>
               ))}
@@ -203,15 +200,13 @@ export default function ProofPage({ id }: { id: string }) {
         <section className="mt-12" aria-labelledby="ledger-h">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h2 id="ledger-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink">
-              Every movement
+              Every payment
             </h2>
-            <GhostButton onClick={downloadCsv}>Download CSV</GhostButton>
+            <GhostButton onClick={downloadCsv}>Download payment list</GhostButton>
           </div>
           {group.name === "Demo crew" && (
             <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
-              The demo pays every 5 seconds, so this page shows its last
-              movements. Older demo paydays are totalled into single ledger
-              lines, kept in the CSV, and counted in every check above.
+              The demo pays every 5 seconds, so this page shows the latest payments. Older demo paydays are added together in the download and still counted in every check above.
             </p>
           )}
           <div className="mt-5 overflow-x-auto rounded-none border border-pine-ink bg-cream-3">
@@ -222,8 +217,8 @@ export default function ProofPage({ id }: { id: string }) {
                   <th className="px-4 py-3 font-bold">What</th>
                   <th className="px-4 py-3 font-bold">Person</th>
                   <th className="px-4 py-3 text-right font-bold">Amount</th>
-                  <th className="px-4 py-3 font-bold">Payment hash</th>
-                  <th className="px-4 py-3 font-bold">Runner</th>
+                  <th className="px-4 py-3 font-bold">Payment record</th>
+                  <th className="px-4 py-3 font-bold">Pressed by</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-pine/10">
@@ -248,7 +243,7 @@ export default function ProofPage({ id }: { id: string }) {
                           <span title={l.paymentHash}>{shortAddress(l.paymentHash)}</span>
                         )
                       ) : (
-                        <span className="text-pine-ink/45">Held, no payment yet</span>
+                        <span className="text-pine-ink/45">Waiting, not sent yet</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs">
@@ -256,7 +251,7 @@ export default function ProofPage({ id }: { id: string }) {
                         <>
                           <span className="font-mono" title={l.runnerAddress}>{shortAddress(l.runnerAddress)}</span>
                           {l.runnerKind && (
-                            <span className="block font-semibold text-pine">{l.runnerKind === "ours" ? "Ours" : "Outside"}</span>
+                            <span className="block font-semibold text-pine">{l.runnerKind === "ours" ? "Raba auto-pay" : "Someone else"}</span>
                           )}
                         </>
                       ) : (

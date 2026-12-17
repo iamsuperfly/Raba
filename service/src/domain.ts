@@ -3,19 +3,19 @@
 // a network, or waiting for real time.
 //
 // Plain rules enforced here:
-// - A group holds 1 to 100 people, each paid a set amount per period.
+// - A group holds 1 to 100 people, each paid a set amount per payday.
 // - Payday runs automatically: the service checks due groups every
-//   second and runs them, oldest owed period first. Anyone can also
-//   run a due payday manually and earn the runner tip. On an automatic
-//   run the tip goes to the Raba service runner, labelled plainly.
-// - Each person is paid exactly once per period, in stored order.
-//   Missed periods are paid oldest first, one period per run call.
+//   second and runs them, oldest waiting payday first. Anyone can also
+//   run a due payday manually and earn the payday tip. On an automatic
+//   run the tip goes to the Raba auto-pay, labelled plainly.
+// - Each person is paid exactly once per payday, in stored order.
+//   Missed periods are paid oldest first, one payday per run call.
 // - The period counter advances before any payment is attempted, so a
-//   second run for the same period is refused.
+//   second press for the same payday is refused.
 // - If paying one person fails, that share is held for that person to
 //   collect later. Everyone else is still paid. Only that person can
 //   collect it.
-// - If the runner tip fails after people are paid, the tip is held for
+// - If the payday tip fails after people are paid, the tip is held for
 //   the runner to collect. People are never paid twice to fix a tip.
 // - Money owed for a started period cannot be withdrawn. Only free
 //   balance can. Owed is unpaid started periods times (period total plus
@@ -30,7 +30,7 @@
 // - Closing stops future periods. Started paydays still run.
 // - Employer handover is two steps: current starts, new accepts, and the
 //   current employer can cancel before the new one accepts.
-// - Anyone can fund a group. Only the employer withdraws free balance.
+// - Anyone can fund a group. Only the employer withdraws money left.
 import { randomUUID } from "node:crypto";
 import type { PaymentRail, PayTarget } from "./rail.ts";
 import type { Treasury } from "./treasury.ts";
@@ -87,7 +87,7 @@ export interface GroupView {
   startedPeriods: number;
   unpaidStartedPeriods: number;
   totalHeldBaseUnits: bigint;
-  // When the oldest held share was written, so the bootstrap can
+  // When the oldest money waiting was written, so the bootstrap can
   // tell a payday mid-run (held for seconds) from held money stuck
   // for minutes with delivery broken.
   oldestHeldAt: number | undefined;
@@ -188,8 +188,8 @@ export class RabaService {
   }
 
   // Old records used the manual flow names. Move them onto the
-  // top-up names once, keeping the same 24 hour window and totals,
-  // so a wallet topped up yesterday is not topped up again today.
+  // refill names once, keeping the same 24 hour window and totals,
+  // so a wallet refilled yesterday is not refilled again today.
   private migrateWallet(wallet: WalletAccount): boolean {
     let changed = false;
     if (wallet.totalToppedUpBaseUnits === undefined) {
@@ -256,7 +256,7 @@ export class RabaService {
     const committed = this.committedOf(wallet.address);
     if (committed !== undefined) return committed;
     if (wallet.spentBaseUnits !== undefined) return wallet.spentBaseUnits;
-    // Migrate legacy mirrored credit: topped up minus available was spent.
+    // Migrate legacy mirrored credit: refilled minus available was spent.
     const spent = (wallet.totalToppedUpBaseUnits ?? 0n) - wallet.balanceBaseUnits;
     return spent > 0n ? spent : 0n;
   }
@@ -265,7 +265,7 @@ export class RabaService {
     const wallet = this.state.wallets.find((item) => item.address === address);
     if (wallet) this.migrateWallet(wallet);
     const spentBaseUnits = this.spentOf(wallet);
-    // Balance truth is on chain. Without a treasury (plain local run)
+    // Balance truth is in your wallet. Without a treasury (plain local run)
     // fall back to the legacy stored credit so local demos still work.
     const onChainBaseUnits = this.treasury
       ? await this.treasury.balanceOf(address)
@@ -279,8 +279,8 @@ export class RabaService {
       onChainBaseUnits > spentBaseUnits ? onChainBaseUnits - spentBaseUnits : 0n;
     return {
       address,
-      // Available to fund own groups: on-chain balance minus spent.
-      // This available figure is what the daily top-up refills.
+      // Ready to use own groups: in your wallet balance minus spent.
+      // This available figure is what the daily refill refills.
       balanceBaseUnits,
       onChainBaseUnits,
       spentBaseUnits,
@@ -303,7 +303,7 @@ export class RabaService {
   async autoTopUp(address: string) {
     const who = requireText(address, "Connect your wallet first.");
     if (!who.startsWith("ckt1")) {
-      throw new DomainError("That wallet address is not a CKB testnet address.", 400);
+      throw new DomainError("That wallet address does not look right for this test version.", 400);
     }
     return this.withLock(`wallet:${who}`, async () => {
       const wallet = this.walletAccount(who);
@@ -313,7 +313,7 @@ export class RabaService {
         return { wallet: before, toppedUpBaseUnits: 0n, txHash: null as string | null };
       }
       if (!this.treasury) {
-        throw new DomainError("Test TUSD top-up is not set up on this service yet.", 503);
+        throw new DomainError("Test money refill is not ready yet.", 503);
       }
       const shortfall =
         TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS > before.balanceBaseUnits
@@ -335,12 +335,12 @@ export class RabaService {
         ({ txHash } = await this.treasury.send(
           who,
           shortfall,
-          "Raba test TUSD top-up",
+          "Raba test TUSD refill",
         ));
       } catch (error) {
         if (error instanceof DomainError) throw error;
         throw new DomainError(
-          "The test TUSD top-up could not be sent yet. Open the wallet again to retry.",
+          "The test TUSD refill could not be sent yet. Open the wallet again to retry.",
           503,
         );
       }
@@ -390,19 +390,19 @@ export class RabaService {
     return group.name === DEMO_GROUP_NAME && !group.walletOwned;
   }
 
-  // Bound demo history. At a 5 second period the demo would write
+  // Bound demo history. At a 5 second payday the demo would write
   // about 17,000 paydays a day into stored state. Keep the last
   // DEMO_KEPT_PAYSLIPS finished payslips, the last
-  // DEMO_KEPT_PAYSLIPS held payslips and DEMO_KEPT_RUNS runs in
+  // DEMO_KEPT_PAYSLIPS waiting moneyslips and DEMO_KEPT_RUNS runs in
   // full, and total older payslips into one aggregate ledger entry
   // per kind, so proof totals still add up to the cent. Held demo
   // shares must be bounded too: a restart with the channel not yet
-  // open once wrote held shares faster than they could ever be
+  // open once wrote money waiting to collect faster than they could ever be
   // collected, bloating stored state until the hosted instance
   // died on every boot. Demo held money is test money owed to a
   // node that no longer exists after a restart, and the bootstrap
   // reseeds a fresh demo when a full payday of held money is stuck
-  // for minutes, never for held shares seconds old mid-payday. User
+  // for minutes, never for money waiting to collect seconds old mid-payday. User
   // groups are never pruned.
   private pruneDemoHistory(group: Group): boolean {
     if (!this.isDemoGroup(group)) return false;
@@ -421,7 +421,7 @@ export class RabaService {
         for (const slip of bucket.slice(0, excess)) pruneIds.add(slip.id);
       }
     }
-    // Fund entries also grow with top-ups. Keep the last five in
+    // Fund entries also grow with refills. Keep the last five in
     // full and total older ones the same way.
     const fundEntries = this.state.ledger.filter(
       (entry) =>
@@ -464,7 +464,7 @@ export class RabaService {
             amountBaseUnits: amount,
             counterparty: "Demo crew",
             timestamp: this.clock(),
-            note: `Earlier demo paydays totalled to keep the demo light. The last ${DEMO_KEPT_PAYSLIPS} payslips are kept in full.`,
+            note: `Earlier demo paydays added together. The last ${DEMO_KEPT_PAYSLIPS} receipts are kept in full.`,
           });
         }
       }
@@ -507,7 +507,7 @@ export class RabaService {
 
   private requireEmployer(group: Group, employer: string | undefined): void {
     if (!employer || employer.trim() !== group.employer) {
-      throw new DomainError("Only the employer can do that.", 403);
+      throw new DomainError("Only the group owner can do that.", 403);
     }
   }
 
@@ -683,10 +683,10 @@ export class RabaService {
       typeof input.runnerTipBaseUnits !== "bigint" ||
       input.runnerTipBaseUnits < 0n
     ) {
-      throw new DomainError("The runner tip cannot be below zero.");
+      throw new DomainError("The payday tip cannot be below zero.");
     }
     if (input.runnerTipBaseUnits > MAX_RUNNER_TIP_BASE_UNITS) {
-      throw new DomainError("The runner tip can be at most 10 RUSD.");
+      throw new DomainError("The payday tip can be at most 10 RUSD.");
     }
   }
 
@@ -695,7 +695,7 @@ export class RabaService {
   createGroup(input: CreateGroupInput): GroupView {
     const employer = requireText(
       input.employer,
-      "Add the employer wallet address.",
+      "Add the group owner wallet address.",
     );
     this.validateSchedule(input);
     const people = input.people.map((person) =>
@@ -744,7 +744,7 @@ export class RabaService {
       const group = this.findGroup(groupId);
       const funder = requireText(from, "Add who is funding this group.");
       if (typeof amountBaseUnits !== "bigint" || amountBaseUnits <= 0n) {
-        throw new DomainError("The funding amount must be more than zero.");
+        throw new DomainError("The amount to add must be more than zero.");
       }
       const walletFunding =
         group.walletOwned ||
@@ -752,20 +752,20 @@ export class RabaService {
       if (walletFunding) {
         group.walletOwned = true;
         if (funder !== group.employer) {
-          throw new DomainError("Only the group owner can fund this group from wallet TUSD.", 403);
+          throw new DomainError("Only the group owner can add money from their wallet.", 403);
         }
         const wallet = this.walletAccount(funder);
         const view = await this.walletView(funder);
         if (view.balanceBaseUnits < amountBaseUnits) {
           throw new DomainError(
-            "Your wallet TUSD balance on chain, minus TUSD already committed to groups, is below that amount. Your wallet is topped up to 10001 test TUSD automatically once a day, or fund a smaller amount.",
+            "Your wallet balance, minus TUSD already put into groups, is below that amount. Your wallet is refilled to 10001 test TUSD automatically once a day, or add a smaller amount.",
             409,
           );
         }
         wallet.spentBaseUnits = view.spentBaseUnits + amountBaseUnits;
       }
       group.balanceBaseUnits += amountBaseUnits;
-      this.ledger(group, "fund", amountBaseUnits, funder, "Group funded.");
+      this.ledger(group, "fund", amountBaseUnits, funder, "Money added to the group.");
       this.save();
       return this.view(group);
     });
@@ -780,12 +780,12 @@ export class RabaService {
       const group = this.findGroup(groupId);
       this.requireEmployer(group, employer);
       if (typeof amountBaseUnits !== "bigint" || amountBaseUnits <= 0n) {
-        throw new DomainError("The withdrawal amount must be more than zero.");
+        throw new DomainError("The amount to take out must be more than zero.");
       }
       const view = this.view(group);
       if (amountBaseUnits > view.freeBaseUnits) {
         throw new DomainError(
-          "That is more than the free balance. Money owed for a started payday, and held shares, cannot be withdrawn.",
+          "That is more than the spare money. Money set aside for a due payday and money waiting to collect cannot be taken out.",
           409,
         );
       }
@@ -810,7 +810,7 @@ export class RabaService {
         "withdraw",
         amountBaseUnits,
         group.employer,
-        "Free balance withdrawn by the employer.",
+        "Spare money taken out by the group owner.",
         { paymentHash: result.paymentHash },
       );
       this.save();
@@ -932,14 +932,14 @@ export class RabaService {
       this.requireEmployer(group, employer);
       const next = requireText(
         newEmployer,
-        "Add the new employer wallet address.",
+        "Add the new owner wallet address.",
       );
       if (next === group.employer) {
-        throw new DomainError("That is already the employer.");
+        throw new DomainError("That wallet already owns the group.");
       }
       if (group.pendingEmployer) {
         throw new DomainError(
-          "A handover is already waiting. Cancel it before starting another.",
+          "Passing this group on is already waiting. Cancel it before starting another.",
           409,
         );
       }
@@ -957,7 +957,7 @@ export class RabaService {
       const group = this.findGroup(groupId);
       this.requireEmployer(group, employer);
       if (!group.pendingEmployer) {
-        throw new DomainError("There is no handover waiting to cancel.", 409);
+        throw new DomainError("There is no group pass waiting to cancel.", 409);
       }
       group.pendingEmployer = undefined;
       this.save();
@@ -972,11 +972,11 @@ export class RabaService {
     return this.withLock(groupId, async () => {
       const group = this.findGroup(groupId);
       if (!group.pendingEmployer) {
-        throw new DomainError("There is no handover waiting to accept.", 409);
+        throw new DomainError("There is no group pass waiting to accept.", 409);
       }
       if (!newEmployer || newEmployer.trim() !== group.pendingEmployer) {
         throw new DomainError(
-          "Only the new employer named in the handover can accept it.",
+          "Only the named new owner can accept this group.",
           403,
         );
       }
@@ -1027,7 +1027,7 @@ export class RabaService {
     } catch (error) {
       return {
         ok: false as const,
-        reason: error instanceof Error ? error.message : "The on-chain payment could not be sent.",
+        reason: error instanceof Error ? error.message : "The in your wallet payment could not be sent.",
       };
     }
   }
@@ -1062,7 +1062,7 @@ export class RabaService {
           ? { ckbAddress: slip.claimableBy[0] }
           : { nodePubkey: person?.payeeNodePubkey, ckbAddress: person?.ckbAddress, invoice: person?.invoice };
         slip.attempts += 1;
-        const result = await this.payout(group, slip, target, `Raba held payday, ${group.name}, period ${slip.period + 1}`, `${slip.id}:pay-held:${slip.attempts}`);
+        const result = await this.payout(group, slip, target, `Raba waiting money, ${group.name}, payday ${slip.period + 1}`, `${slip.id}:pay-held:${slip.attempts}`);
         if (!result.ok) {
           slip.failureReason = result.reason;
           this.save();
@@ -1074,7 +1074,7 @@ export class RabaService {
         slip.failureReason = undefined;
         slip.claimedAt = this.clock();
         group.balanceBaseUnits -= slip.amountBaseUnits;
-        this.ledger(group, slip.kind === "tip" ? "tip_claimed" : "payment_claimed", slip.amountBaseUnits, slip.personName, `Held share for period ${slip.period + 1} paid after top up.`, { period: slip.period, payslipId: slip.id, paymentHash: result.paymentHash });
+        this.ledger(group, slip.kind === "tip" ? "tip_claimed" : "payment_claimed", slip.amountBaseUnits, slip.personName, `Waiting money for payday ${slip.period + 1} sent after the group was topped up.`, { period: slip.period, payslipId: slip.id, paymentHash: result.paymentHash });
         paid.push(slip);
         this.save();
       }
@@ -1087,7 +1087,7 @@ export class RabaService {
       const group = this.findGroup(groupId);
       const runnerAddress = requireText(
         runner,
-        "Add the runner wallet address.",
+        "Add your wallet address to earn the payday tip.",
       );
       const view = this.view(group);
       if (view.unpaidStartedPeriods === 0) {
@@ -1099,7 +1099,7 @@ export class RabaService {
         }
         if (group.processedPeriods > 0 && view.startedPeriods > 0) {
           throw new DomainError(
-            "This period has already been paid. The next payday is not due yet.",
+            "This payday has already been paid. The next payday is not due yet.",
             409,
           );
         }
@@ -1110,11 +1110,11 @@ export class RabaService {
       const available = group.balanceBaseUnits - view.totalHeldBaseUnits;
       const insufficient = available < needed;
 
-      // Advance the counter, write a held payslip for every person and
+      // Advance the counter, write a waiting moneyslip for every person and
       // for the tip, and save, all before any payment is attempted.
       // From here this period can never be run again, and if the process
       // dies mid run every unpaid share is already held for its owner
-      // instead of looking like free balance.
+      // instead of looking like money left.
       group.processedPeriods = period + 1;
       const payslips: Payslip[] = group.people.map((person) => ({
         id: randomUUID(),
@@ -1128,7 +1128,7 @@ export class RabaService {
         ),
         amountBaseUnits: person.amountBaseUnits,
         status: "held" as const,
-        failureReason: "Payday started. This share is held until it is paid.",
+        failureReason: "Payday started. This money is waiting until it can be sent.",
         attempts: 0,
         runner: runnerAddress,
         timestamp: this.clock(),
@@ -1144,7 +1144,7 @@ export class RabaService {
           claimableBy: [runnerAddress],
           amountBaseUnits: group.runnerTipBaseUnits,
           status: "held",
-          failureReason: "Payday started. This tip is held until it is paid.",
+          failureReason: "Payday started. This tip is waiting until it can be sent.",
           attempts: 0,
           runner: runnerAddress,
           timestamp: this.clock(),
@@ -1163,7 +1163,7 @@ export class RabaService {
         const slip = payslips[index] as Payslip;
         slip.attempts += 1;
         const result = insufficient
-          ? { ok: false as const, reason: "The group balance does not cover this payday yet. This share is held and owed. The owner tops up, then held shares are paid oldest first. No money is pulled from any wallet automatically." }
+          ? { ok: false as const, reason: "The group balance does not cover this payday yet. This share is waiting safely. The owner adds money, then waiting money is sent oldest first. Raba never takes money from your wallet by itself." }
           : await this.payout(group, slip, { nodePubkey: person.payeeNodePubkey, ckbAddress: person.ckbAddress, invoice: person.invoice }, `Raba payday, ${group.name}, period ${period + 1}`, `${group.id}:${period}:${person.id}`);
         slip.timestamp = this.clock();
         if (result.ok) {
@@ -1178,7 +1178,7 @@ export class RabaService {
             "payment_paid",
             person.amountBaseUnits,
             person.name,
-            `Payday period ${period + 1} paid.`,
+            `Payday ${period + 1} paid.`,
             { period, payslipId: slip.id, paymentHash: result.paymentHash },
           );
         } else {
@@ -1189,7 +1189,7 @@ export class RabaService {
             "payment_held",
             person.amountBaseUnits,
             person.name,
-            `Payday period ${period + 1} held for ${person.name} to collect.`,
+            `Payday ${period + 1} money waiting for ${person.name} to collect.`,
             { period, payslipId: slip.id },
           );
         }
@@ -1208,21 +1208,21 @@ export class RabaService {
         }
       }
 
-      // Runner tip last. If it fails, it stays held for the runner to
+      // Payday tip last. If it fails, it stays held for the runner to
       // collect. People are not paid again to fix a tip.
       let tipStatus: RunRecord["tipStatus"] = "none";
       if (tipSlip) {
         tipSlip.attempts += 1;
         const tipResult = insufficient
-          ? { ok: false as const, reason: "The group balance does not cover this payday yet. This tip is held and owed until the owner tops up." }
+          ? { ok: false as const, reason: "The group balance does not cover this payday yet. This tip is waiting safely until the owner adds money." }
           : runnerAddress === SERVICE_RUNNER
             ? { ok: true as const, paymentHash: undefined, feeBaseUnits: 0n }
             : group.walletOwned && runnerAddress.startsWith("ckt1") && this.treasury
-            ? await this.treasuryPay(runnerAddress, group.runnerTipBaseUnits, `Raba runner tip, ${group.name}, period ${period + 1}`)
+            ? await this.treasuryPay(runnerAddress, group.runnerTipBaseUnits, `Raba payday tip, ${group.name}, period ${period + 1}`)
             : await this.safePay({
                 to: targetForAddress(runnerAddress),
                 amountBaseUnits: group.runnerTipBaseUnits,
-                description: `Raba runner tip, ${group.name}, period ${period + 1}`,
+                description: `Raba payday tip, ${group.name}, period ${period + 1}`,
                 idempotencyKey: `${group.id}:${period}:tip`,
               });
         tipSlip.timestamp = this.clock();
@@ -1239,8 +1239,8 @@ export class RabaService {
             group.runnerTipBaseUnits,
             runnerAddress,
             runnerAddress === SERVICE_RUNNER
-              ? `Runner tip for period ${period + 1} paid to the Raba service runner (automatic run).`
-              : `Runner tip for period ${period + 1} paid.`,
+              ? `Payday tip for payday ${period + 1} paid to Raba auto-pay.`
+              : `Payday tip for payday ${period + 1} paid.`,
             {
               period,
               payslipId: tipSlip.id,
@@ -1254,7 +1254,7 @@ export class RabaService {
             "tip_held",
             group.runnerTipBaseUnits,
             runnerAddress,
-            `Runner tip for period ${period + 1} held for the runner to collect.`,
+            `Payday tip for payday ${period + 1} waiting to collect.`,
             { period, payslipId: tipSlip.id },
           );
         }
@@ -1279,18 +1279,18 @@ export class RabaService {
     });
   }
 
-  // Automatic runner. Called every second by the server, so the
+  // Auto-payner. Called every second by the server, so the
   // 5 second demo payday lands on time. Runs every due group with
-  // auto-run on, oldest owed period first, exactly once through the
+  // auto-pay on, oldest waiting payday first, exactly once through the
   // same runPayday rules as a manual run. Missed periods catch up
-  // oldest first. Insufficient balance becomes held and owed, never
+  // oldest first. Insufficient balance becomes waiting safely, never
   // an auto debit from any wallet. Caps per group and per call keep
   // one tick bounded; the next tick continues the catch-up.
   async autoRunDue(maxRuns = 10): Promise<RunResult[]> {
     const results: RunResult[] = [];
     for (const group of [...this.state.groups]) {
       // A closed demo group is history. Its unpaid started periods
-      // must not keep generating held shares after a reseed.
+      // must not keep generating money waiting to collect after a reseed.
       if (group.closed && this.isDemoGroup(group)) continue;
       const demo = this.isDemoGroup(group);
       if (demo && !group.closed) {
@@ -1334,18 +1334,18 @@ export class RabaService {
       const slip = this.state.payslips.find(
         (item) => item.id === payslipId && item.groupId === groupId,
       );
-      if (!slip) throw new DomainError("That payslip was not found.", 404);
+      if (!slip) throw new DomainError("That receipt was not found.", 404);
       if (slip.status === "claimed") {
-        throw new DomainError("This share has already been collected.", 409);
+        throw new DomainError("This money has already been collected.", 409);
       }
       if (slip.status === "paid") {
-        throw new DomainError("This share was already paid.", 409);
+        throw new DomainError("This money was already paid.", 409);
       }
       const who = requireText(collector, "Add who is collecting this share.");
       if (!slip.claimableBy.includes(who)) {
         throw new DomainError(
           slip.kind === "tip"
-            ? "Only the runner who earned this tip can collect it."
+            ? "Only the person who earned this tip can collect it."
             : "Only the person this share belongs to can collect it.",
           403,
         );
@@ -1359,7 +1359,7 @@ export class RabaService {
           ckbAddress: target?.ckbAddress ?? who,
           invoice: target?.invoice,
         },
-        `Raba held share, ${group.name}, period ${slip.period + 1}`,
+        `Raba money waiting, ${group.name}, period ${slip.period + 1}`,
         `${slip.id}:collect:${slip.attempts}`,
       );
       if (!result.ok) {
@@ -1381,7 +1381,7 @@ export class RabaService {
         slip.kind === "tip" ? "tip_claimed" : "payment_claimed",
         slip.amountBaseUnits,
         slip.personName,
-        `Held share for period ${slip.period + 1} collected.`,
+        `Waiting money for payday ${slip.period + 1} collected.`,
         { period: slip.period, payslipId: slip.id, paymentHash: result.paymentHash },
       );
       this.save();
@@ -1395,7 +1395,7 @@ export class RabaService {
     const group = this.findGroup(groupId);
     const order = new Map(group.people.map((person, i) => [person.id, i]));
     // Deterministic reading order: latest payday first, people in group
-    // order inside it, runner tip last. Payment timestamps differ per
+    // order inside it, payday tip last. Payment timestamps differ per
     // person, so time order alone dumps mixed periods on the page.
     return this.state.payslips
       .filter((slip) => slip.groupId === groupId)

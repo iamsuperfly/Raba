@@ -95,7 +95,7 @@ test("a CKB address alone cannot be paid and fails in plain words", async () => 
     idempotencyKey: "k3",
   });
   assert.equal(result.ok, false);
-  if (!result.ok) assert.match(result.reason, /held/);
+  if (!result.ok) assert.match(result.reason, /waiting safely/);
   assert.equal(node.calls.length, 0);
 });
 

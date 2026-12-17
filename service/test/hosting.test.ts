@@ -346,7 +346,7 @@ test("runway plan seeds, tops up, reseeds stale, leaves healthy alone", () => {
 });
 
 test("recheck keeps ready, downgrades only on real failure", () => {
-  // Routine recheck error while ready: stay ready, auto-run keeps
+  // Routine recheck error while ready: stay ready, auto-pay keeps
   // paying the 5 second demo instead of owed periods piling up.
   assert.equal(
     host.recheckFailureAction({ wasReady: true, failures: 1, downgrade: false }),

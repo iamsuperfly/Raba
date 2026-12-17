@@ -47,20 +47,20 @@ export default function Create() {
 
   const validate = (): string[] => {
     const errs: string[] = [];
-    if (!name.trim()) errs.push("Give the group a name. People will see it on every payslip.");
+    if (!name.trim()) errs.push("Give the group a name. People will see it on every receipt.");
     if (rows.length < 1) errs.push("Add at least one person.");
     if (rows.length > 100) errs.push("A group holds at most 100 people.");
     rows.forEach((r, i) => {
       if (!r.name.trim()) errs.push(`Person ${i + 1} needs a name.`);
-      if (!r.address.trim()) errs.push(`Person ${i + 1} needs a wallet address or node identity.`);
+      if (!r.address.trim()) errs.push(`Person ${i + 1} needs a wallet address.`);
       const amt = parseRUSD(r.amount);
       if (amt === null || amt <= 0) errs.push(`Person ${i + 1} needs an amount above zero ${ASSET}.`);
     });
     if (!Number.isFinite(periodSeconds) || periodSeconds < 60 || periodSeconds > 366 * 86400)
-      errs.push("The period must be between 60 seconds and 366 days.");
+      errs.push("Choose a time between 60 seconds and 366 days.");
     const first = Number(firstIn);
     if (!Number.isFinite(first) || first < 0) errs.push("The first payday must be now or in the future.");
-    if (tipCents < 0 || tipCents > 1000) errs.push(`The runner tip must be between 0 and 10 ${ASSET}.`);
+    if (tipCents < 0 || tipCents > 1000) errs.push(`The payday tip must be between 0 and 10 ${ASSET}.`);
     return errs;
   };
 
@@ -102,13 +102,13 @@ export default function Create() {
           <p className="mt-4 max-w-xl text-lg leading-relaxed text-pine-ink/75">
             One to 100 people. Each payday pays every person their amount, once, in the order you
             list them. Get a test wallet in one click, or connect an existing
-            wallet. Either is topped up automatically to 10001 test {ASSET}{" "}
-            once a day. Create the group with a wallet signature, then fund
-            it from your wallet balance on chain.
+            wallet. Either is refilled automatically to 10001 test {ASSET}{" "}
+            once a day. Create the group with wallet approval, then put
+            money in from your wallet balance.
           </p>
 
           <div className="mt-9 space-y-8">
-            <Field label="Group name" hint="Shown on the group page and every payslip.">
+            <Field label="Group name" hint="Shown on the group page and every receipt.">
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Studio crew" />
             </Field>
 
@@ -134,7 +134,7 @@ export default function Create() {
                     </div>
                     <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr_0.7fr]">
                       <input className={inputCls} value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} placeholder="Full name" aria-label={`Person ${i + 1} name`} />
-                      <input className={`${inputCls} font-mono text-[13px]`} value={r.address} onChange={(e) => setRow(i, { address: e.target.value })} placeholder="Wallet address or node identity" aria-label={`Person ${i + 1} wallet address or node identity`} />
+                      <input className={`${inputCls} font-mono text-[13px]`} value={r.address} onChange={(e) => setRow(i, { address: e.target.value })} placeholder="Wallet address" aria-label={`Person ${i + 1} wallet address`} />
                       <div className="relative">
                         <input className={`${inputCls} pr-14 font-mono`} value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value })} placeholder="0.00" inputMode="decimal" aria-label={`Person ${i + 1} amount in ${ASSET}`} />
                         <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">{ASSET}</span>
@@ -168,7 +168,7 @@ export default function Create() {
                   <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">minutes</span>
                 </div>
               </Field>
-              <Field label="Runner tip" hint={`Auto-run is on by default and pays itself when due, tip to the Raba service runner. Anyone who runs it manually earns the tip instead. Between 0 and 10 ${ASSET}.`}>
+              <Field label="Payday tip" hint={`Auto-pay is on by default and pays itself when due, tip to the Raba auto-pay. Anyone who presses Run payday earns the tip instead. Between 0 and 10 ${ASSET}.`}>
                 <div className="relative">
                   <input className={`${inputCls} pr-14 font-mono`} value={tip} onChange={(e) => setTip(e.target.value)} inputMode="decimal" />
                   <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-pine/70">{ASSET}</span>
@@ -191,8 +191,7 @@ export default function Create() {
             </PrimaryButton>
             {!wallet.address && (
               <p className="text-sm text-pine-ink/65">
-                Get a test wallet or connect an existing wallet first, so the
-                group knows who the employer is. You can look around without one.
+                Get a test wallet or connect an existing wallet first, so the group knows who owns it. You can look around without one.
               </p>
             )}
           </div>
@@ -233,7 +232,7 @@ export default function Create() {
               </h2>
               <p className="mt-1 text-sm text-cream/75">
                 {rows.length} {rows.length === 1 ? "person" : "people"} ·{" "}
-                {Number.isFinite(periodSeconds) && periodSeconds >= 60 ? periodLabel(Math.round(periodSeconds)) : "pick a period"}
+                {Number.isFinite(periodSeconds) && periodSeconds >= 60 ? periodLabel(Math.round(periodSeconds)) : "choose how often"}
               </p>
               <ul className="mt-5 max-h-[300px] divide-y divide-cream/15 overflow-y-auto">
                 {rows.map((r, i) => (
@@ -249,7 +248,7 @@ export default function Create() {
                   <dd className="font-mono text-lg font-black">{rusd(totalCents)} {ASSET}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-cream/75">Runner tip</dt>
+                  <dt className="text-cream/75">Payday tip</dt>
                   <dd className="font-mono font-bold">{rusd(tipCents)} {ASSET}</dd>
                 </div>
                 <div className="flex justify-between">
@@ -257,7 +256,7 @@ export default function Create() {
                   <dd className="font-mono font-bold">{rusd(totalCents + tipCents)} {ASSET}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-cream/75">Fund this for 4 paydays</dt>
+                  <dt className="text-cream/75">Money for 4 paydays</dt>
                   <dd className="font-mono font-bold">{rusd((totalCents + tipCents) * 4)} {ASSET}</dd>
                 </div>
               </dl>

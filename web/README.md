@@ -25,7 +25,7 @@ automatically to 10001 test TUSD once every 24 hours when it opens or
 connects, with no signature needed to receive. The wallet address is the
 actor identity: employer, runner, or collector. Actions that move money
 sign a plain action message, checked by the service. My Groups lists own
-groups with countdown, auto-run state, owed periods, balance, free balance
+groups with countdown, auto-pay state, owed periods, balance, free balance
 covers future paydays and held pay. The home and demo group pages poll
 every 2 seconds so the 5 second demo payday and its payslips appear
 without reload, and demo receipts show the last 5 paydays only. The demo
@@ -77,8 +77,8 @@ Service rules the translation relies on:
 | `POST /groups/:id/handover/cancel` | employer header | `{ group }` |
 | `POST /groups/:id/handover/accept` | `{ newEmployer }` | `{ group }` |
 | `POST /groups/:id/run` | `{ runner }` | `{ run, payslips, group }`, refusal is an error status |
-| `POST /groups/:id/collect-held` | `{ payslipId, collector }` | `{ payslip, group }` |
-| `GET /groups/:id/payslips` | optional `?limit=25` for the demo group | `{ payslips }`, runner tips included with `kind: "tip"` |
+| `POST /groups/:id/collect-waiting-money` | `{ payslipId, collector }` | `{ payslip, group }` |
+| `GET /groups/:id/payslips` | optional `?limit=25` for the demo group | `{ payslips }`, payday tips included with `kind: "tip"` |
 | `GET /wallets/:address` | | `{ wallet }` with balance, committed, available and next refill |
 | `POST /wallets/:address/auto-topup` | `{}` no signature to receive | `{ wallet, toppedUpBaseUnits, txHash, explorerUrl }` |
 | `GET /wallets/:address/groups` | | `{ groups }` |
@@ -90,7 +90,7 @@ Notes on individual calls:
 - Create needs an employer wallet address. With no wallet connected the client refuses in
   plain words before sending, because the service requires an employer and a made up employer
   would lock the real owner out of their own group.
-- Payday auto-runs by default. Anyone can fund and anyone can run a due payday manually. With no wallet connected, fund sends
+- Payday auto-pays by default. Anyone can fund and anyone can run a due payday manually. With no wallet connected, fund sends
   `from: "web funder"` and run sends `runner: "web runner"`. On a real Fiber rail a tip for
   that name cannot be delivered and stays held under it, so connect a wallet to earn the tip.
 - Close is confirmed by typing the group name. The service close call takes no confirmation,
@@ -124,7 +124,7 @@ How each field is derived from the service group:
 - The money split: service `owedBaseUnits` already includes held money and service
   `freeBaseUnits` is floored at zero. The web identity is
   `freeCents = balanceCents - owedCents - heldCents`, where `owedCents` is the unpaid
-  started periods total, `unpaidStartedPeriods` times (period total plus runner tip), and
+  started periods total, `unpaidStartedPeriods` times (period total plus payday tip), and
   `heldCents` is the service `totalHeldBaseUnits`, meaning held shares plus any held runner
   tip. `freeCents` is derived by the identity and can be negative when a started payday is
   not funded yet. That negative figure is the shortfall, and the withdraw limit shown is
@@ -143,8 +143,8 @@ How each field is derived from the service group:
 Payslip: `{ id, groupId, personId, personName, address, periodIndex, amountCents,
 status: "paid" | "held" | "claimed", at, paymentHash, explorerUrl, runnerAddress }`. A collected share keeps the stored status `claimed` and is shown as Paid.
 Service periods count from 0 and web payday numbers count from 1, so `periodIndex` is the
-service `period` plus 1. Runner tip payslips are included in payslip lists, named
-`Runner tip`, with the runner as the address and an empty `personId`. The payment hash is a
+service `period` plus 1. Payday tip payslips are included in payslip lists, named
+`Payday tip`, with the runner as the address and an empty `personId`. The payment hash is a
 Fiber payment hash, not a CKB transaction, so `explorerUrl` is always null unless the
 service one day sends a real CKB transaction hash. Nullable fields are `null`, never missing.
 
@@ -166,8 +166,8 @@ from that data in base units:
   one payday, and each payday's payslips match its paid and held counts.
 - Payslip match: every payslip matches a ledger entry of the right kind and amount, and paid
   payslips also match by payment hash.
-- Every cent accounted: funded net of withdrawals equals paid plus held plus runner tips
-  plus free plus owed. Paid is people paid plus held shares later collected, runner tips are
+- Every cent accounted: funded net of withdrawals equals paid plus held plus payday tips
+  plus free plus owed. Paid is people paid plus held shares later collected, payday tips are
   tips paid plus tips still held, held is held shares for people, and free and owed follow
   the group identity above.
 - Second run refused: derived from the schedule state. It passes when no started payday is
@@ -181,7 +181,7 @@ from the service `ours` flag. `verified` is true only when every check passes.
 Fields the service sends that the web shapes do not carry: `hasInvoice`, payslip
 `failureReason`, `attempts` and `feeBaseUnits`, run paid and held counts (used in the checks),
 ledger `period` and `payslipId` (used to join records), and the split of collected and held
-tip totals (folded into paid and runner tips). Nothing the pages show is invented: a field
+tip totals (folded into paid and payday tips). Nothing the pages show is invented: a field
 with no service source is derived as documented above or left null.
 
 ## Brand

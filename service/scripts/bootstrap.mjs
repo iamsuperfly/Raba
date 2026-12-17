@@ -80,7 +80,7 @@ function log(message) {
 }
 
 // True once the demo has reached ready. A routine recheck must not
-// flip status back to bootstrapping: the service gates auto-run on
+// flip status back to bootstrapping: the service gates auto-pay on
 // ready, so that paused the 5 second payday every minute and owed
 // periods piled up. Only a real node or channel failure downgrades.
 let bootstrapReady = false;
@@ -452,7 +452,7 @@ async function ensureDemoGroup(payerAddress, receiverInfo, plan) {
 async function setupOnce(payerKey, { recheck = false } = {}) {
   if (recheck) {
     // Already ready: stay ready through the routine recheck so
-    // auto-run keeps paying. Status only drops below if the
+    // auto-pay keeps paying. Status only drops below if the
     // channel cannot cover the group, or the recheck fails for
     // real (see setupLoop).
     log("Rechecking demo runway and channel, staying ready.");

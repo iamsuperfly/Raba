@@ -74,11 +74,11 @@ export default function GroupPage({ id }: { id: string }) {
   const run = () =>
     act(async () => {
       const r = await api.runPayday(group.id, actor);
-      if (!r.ok) throw new Error(r.reason ?? "Payday could not run.");
+      if (!r.ok) throw new Error(r.reason ?? "Payday could not be paid.");
       setJustRan(true);
       const paid = r.payslips.filter((s) => s.status === "paid").length;
       const held = r.payslips.filter((s) => s.status === "held").length;
-      return `Payday ran. ${paid} paid${held ? `, ${held} held safe to collect` : ""}. Runner tip ${rusd(r.tipCents)} ${ASSET}. A second run now will be refused.`;
+      return `Payday done. ${paid} paid${held ? `, ${held} kept safe to collect` : ""}. Payday tip ${rusd(r.tipCents)} ${ASSET}. Pressing again will not pay anyone twice.`;
     });
 
   return (
@@ -89,7 +89,7 @@ export default function GroupPage({ id }: { id: string }) {
             <div>
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
                 <span className="live-dot inline-block h-2 w-2 rounded-none bg-cream" />
-                {periodLabel(group.periodSeconds)} · employer{" "}
+                {periodLabel(group.periodSeconds)} · group owner{" "}
                 <span className="font-mono normal-case tracking-normal" title={group.employerAddress}>
                   {shortAddress(group.employerAddress)}
                 </span>
@@ -112,14 +112,14 @@ export default function GroupPage({ id }: { id: string }) {
               <p className="mt-2 text-sm text-cream/75">
                 {group.status === "open" && <>Next payday: {new Date(group.nextPaydayAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}. </>}
                 {group.lastPaydayAt && <>Last payday: {dateTime(group.lastPaydayAt)}. </>}
-                Auto-run {group.autoRun ? "on, pays itself" : "off, manual only"}.
+                Auto-pay {group.autoRun ? "on, pays itself" : "off, press Run payday only"}.
                 {group.owedPeriods > 0 && <> {group.owedPeriods} period{group.owedPeriods === 1 ? "" : "s"} owed.</>}
               </p>
             </div>
             <div className="flex flex-col gap-5 lg:items-end">
               <dl className="grid w-full grid-cols-2 gap-4 sm:flex sm:w-auto sm:gap-10 lg:text-right">
                 <div>
-                  <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Free balance covers</dt>
+                  <dt className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">Money left covers</dt>
                   <dd className="whitespace-nowrap font-display text-[21px] font-black uppercase leading-tight sm:text-4xl">{group.runwayPaydays.toLocaleString()} paydays</dd>
                 </div>
                 <div>
@@ -137,8 +137,8 @@ export default function GroupPage({ id }: { id: string }) {
               </button>
               <p className="max-w-[240px] text-sm leading-snug text-cream/75">
                 {group.autoRun
-                  ? `Auto-run pays itself, tip ${rusd(group.runnerTipCents)} ${ASSET} to the Raba service runner. Manual run earns you the tip.`
-                  : `Auto-run off. Runner tip ${rusd(group.runnerTipCents)} ${ASSET} goes to whoever runs it manually.`}
+                  ? `Auto-pay pays itself, tip ${rusd(group.runnerTipCents)} ${ASSET} to the Raba auto-pay. Pressing Run payday earns you the tip.`
+                  : `Auto-pay off. Payday tip ${rusd(group.runnerTipCents)} ${ASSET} goes to whoever presses Run payday.`}
               </p>
               </div>
             </div>
@@ -166,7 +166,7 @@ export default function GroupPage({ id }: { id: string }) {
           {group.scheduleLocked && group.scheduleLockReason && (
             <div className="mt-4">
               <Notice kind="plain">
-                <strong>The people list is locked right now.</strong> {group.scheduleLockReason}
+                <strong>The people list cannot change right now.</strong> {group.scheduleLockReason}
               </Notice>
             </div>
           )}
@@ -196,11 +196,11 @@ export default function GroupPage({ id }: { id: string }) {
                       onClick={() =>
                         act(async () => {
                           const r = await api.collectHeld(group.id, p.id, actor || p.address, wallet.signMessage);
-                          return `${rusd(r.payslip.amountCents)} ${ASSET} collected for ${p.name}. The payslip is below.`;
+                          return `${rusd(r.payslip.amountCents)} ${ASSET} collected for ${p.name}. The receipt is below.`;
                         })
                       }
                     >
-                      Collect held pay
+                      Collect this money
                     </PrimaryButton>
                   </div>
                 )}
@@ -233,7 +233,7 @@ export default function GroupPage({ id }: { id: string }) {
                     <Field label="Name">
                       <input className={inputCls} value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
                     </Field>
-                    <Field label="Wallet address or node identity">
+                    <Field label="Wallet address">
                       <input className={`${inputCls} font-mono text-[13px]`} value={editForm.address} onChange={(e) => setEditForm({ ...editForm, address: e.target.value })} />
                     </Field>
                     <Field label={`Amount (${ASSET})`}>
@@ -263,33 +263,31 @@ export default function GroupPage({ id }: { id: string }) {
 
         <section aria-labelledby="employer-h" className="rounded-none border border-pine-ink bg-cream-3 p-6 sm:p-8">
           <h2 id="employer-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink">
-            Employer panel
+            Group owner
           </h2>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
             {isEmployer
-              ? "Your connected wallet is the employer for this group."
+              ? "This wallet owns this group."
               : wallet.address
-                ? "Your connected wallet is not the employer of this group. The service will refuse employer actions from other wallets."
-                : "Get a test wallet or connect the employer wallet (JoyID Passkey, MetaMask or SubWallet) to fund, withdraw, or change this group. Employer actions are signed. Anyone can still run payday."}
+                ? "This wallet does not own this group, so it cannot change it."
+                : "Get a test wallet or connect the group owner wallet (JoyID Passkey, MetaMask or SubWallet) to add money, take spare money out, or change this group. Group owner actions need wallet approval. Anyone can still press Run payday."}
           </p>
 
           <div className="mt-7 grid gap-8 md:grid-cols-2">
             <div className="space-y-5">
               {group.walletOwned && group.runwayPaydays < 3 && group.status === "open" && (
                 <Notice kind="plain">
-                  Free balance covers {group.runwayPaydays} future paydays beyond money owed or
-                  held, same in every browser. Top up from wallet {ASSET} on chain. If a payday starts
-                  short, shares are held and owed. No wallet is auto debited.
+                  Money left covers {group.runwayPaydays} future paydays beyond money set aside or waiting, same in every browser. Add money from your wallet balance. If a payday starts
+                  short, money waits safely until the group is refilled. Raba never takes money from your wallet by itself.
                 </Notice>
               )}
               <div className="border border-pine-ink bg-white p-4">
                 <p className="text-sm font-bold text-pine-ink">
-                  Auto-run is {group.autoRun ? "on" : "off"}.
+                  Auto-pay is {group.autoRun ? "on" : "off"}.
                 </p>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
                   On: the service checks every second and pays payday automatically when due,
-                  oldest owed period first. Tip goes to the Raba service runner. Off: payday only
-                  runs when someone presses Run payday manually and earns the tip.
+                  oldest waiting payday first. Tip goes to the Raba auto-pay. Off: payday only happens when someone presses Run payday and earns the tip.
                 </p>
                 <PrimaryButton
                   className="mt-3 px-5 py-2 text-sm"
@@ -298,23 +296,23 @@ export default function GroupPage({ id }: { id: string }) {
                     act(async () => {
                       await api.setAutoRun(group.id, !group.autoRun, actor, wallet.signMessage);
                       return group.autoRun
-                        ? "Auto-run paused. Payday now runs only when someone presses Run payday."
-                        : "Auto-run on. Payday will pay itself when due.";
+                        ? "Auto-pay paused. Payday now runs only when someone presses Run payday."
+                        : "Auto-pay on. Payday will pay itself when due.";
                     })
                   }
                 >
-                  {group.autoRun ? "Pause auto-run" : "Turn auto-run on"}
+                  {group.autoRun ? "Pause auto-pay" : "Turn auto-pay on"}
                 </PrimaryButton>
                 {!isEmployer && (
                   <p className="mt-2 text-[13px] text-pine-ink/65">
-                    Only the employer wallet can change auto-run, with a signature.
+                    Only the group owner wallet can change auto-pay.
                   </p>
                 )}
               </div>
               {group.heldCents > 0 && isEmployer && (
                 <div className="border border-pine-ink bg-pine-mist p-4">
                   <p className="text-sm font-bold text-pine-ink">
-                    Held shares: {rusd(group.heldCents)} {ASSET}. After topping up, pay held shares
+                    Money waiting to collect: {rusd(group.heldCents)} {ASSET}. After topping up, pay money waiting to collect
                     oldest first.
                   </p>
                   <PrimaryButton
@@ -323,15 +321,15 @@ export default function GroupPage({ id }: { id: string }) {
                     onClick={() =>
                       act(async () => {
                         await api.payHeld(group.id, actor, wallet.signMessage);
-                        return "Held shares paid oldest first where the group balance covers them.";
+                        return "Waiting money sent oldest first where the group balance covers it.";
                       })
                     }
                   >
-                    Pay held shares
+                    Pay money waiting to collect
                   </PrimaryButton>
                 </div>
               )}
-              <Field label="Fund the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the runner tip. Own groups fund from wallet ${ASSET} balance on chain, minus amounts already committed to groups, with a wallet signature.`}>
+              <Field label="Add money to the group" hint={`One payday costs ${rusd(group.totalPerPeriodCents + group.runnerTipCents)} ${ASSET} including the payday tip. This comes from your wallet balance, minus money already put into groups. Your wallet approves it.`}>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
                     <input className={`${inputCls} pr-14 font-mono`} value={fundAmt} onChange={(e) => setFundAmt(e.target.value)} placeholder="0.00" inputMode="decimal" />
@@ -345,7 +343,7 @@ export default function GroupPage({ id }: { id: string }) {
                         if (cents === null || cents <= 0) throw new Error("Enter an amount above zero.");
                         await api.fund(group.id, cents, actor, wallet.signMessage);
                         setFundAmt("");
-                        return `Funded ${rusd(cents)} ${ASSET}. Free balance covers is up to date above.`;
+                        return `Added ${rusd(cents)} ${ASSET}. The money left above is up to date.`;
                       })
                     }
                   >
@@ -355,8 +353,8 @@ export default function GroupPage({ id }: { id: string }) {
               </Field>
 
               <Field
-                label="Withdraw free balance"
-                hint={`You can take out at most ${rusd(Math.max(0, group.freeCents))} ${ASSET}. Money owed for the next payday (${rusd(group.owedCents)} ${ASSET}) and held shares (${rusd(group.heldCents)} ${ASSET}) stay locked in the group.`}
+                label="Take spare money out"
+                hint={`You can take out at most ${rusd(Math.max(0, group.freeCents))} ${ASSET}. Money set aside for the next payday (${rusd(group.owedCents)} ${ASSET}) and money waiting to collect (${rusd(group.heldCents)} ${ASSET}) stay locked in the group.`}
               >
                 <div className="flex gap-2">
                   <div className="relative flex-1">
@@ -370,10 +368,10 @@ export default function GroupPage({ id }: { id: string }) {
                         const cents = parseRUSD(withdrawAmt);
                         if (cents === null || cents <= 0) throw new Error("Enter an amount above zero.");
                         if (cents > group.freeCents)
-                          throw new Error(`That is more than the free balance. The most you can withdraw is ${rusd(Math.max(0, group.freeCents))} ${ASSET}.`);
+                          throw new Error(`That is more than the spare money. The most you can take out is ${rusd(Math.max(0, group.freeCents))} ${ASSET}.`);
                         await api.withdraw(group.id, cents, actor, wallet.signMessage);
                         setWithdrawAmt("");
-                        return `Withdrew ${rusd(cents)} ${ASSET} of free balance.`;
+                        return `Took out ${rusd(cents)} ${ASSET} of spare money.`;
                       })
                     }
                   >
@@ -383,15 +381,14 @@ export default function GroupPage({ id }: { id: string }) {
               </Field>
 
               <div className="border-t border-pine-ink pt-5">
-                <h3 className="text-sm font-bold text-pine-ink">Hand the group to a new employer</h3>
+                <h3 className="text-sm font-bold text-pine-ink">Pass the group to a new owner</h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
-                  Two steps, so nobody can take the group by accident. First the current employer
-                  names the new wallet. Then the new employer connects and accepts.
+                  Two steps, so nobody can take the group by accident. First the current owner names the new wallet. Then the new owner connects and accepts.
                 </p>
                 {group.pendingEmployerAddress ? (
                   <div className="mt-3 rounded-none border border-pine-ink bg-pine-mist px-4 py-3 text-sm">
                     <p>
-                      Handover waiting for{" "}
+                      Waiting for{" "}
                       <span className="font-mono text-xs" title={group.pendingEmployerAddress}>
                         {shortAddress(group.pendingEmployerAddress)}
                       </span>{" "}
@@ -403,11 +400,11 @@ export default function GroupPage({ id }: { id: string }) {
                       onClick={() =>
                         act(async () => {
                           await api.acceptHandover(group.id, actor, wallet.signMessage);
-                          return "Handover accepted. The new wallet is now the employer.";
+                          return "Done. The new wallet now owns the group.";
                         })
                       }
                     >
-                      Accept handover
+                      Accept this group
                     </PrimaryButton>
                   </div>
                 ) : (
@@ -416,21 +413,21 @@ export default function GroupPage({ id }: { id: string }) {
                       className={`${inputCls} flex-1 font-mono text-[13px]`}
                       value={handoverTo}
                       onChange={(e) => setHandoverTo(e.target.value)}
-                      placeholder="New employer wallet address"
-                      aria-label="New employer wallet address"
+                      placeholder="New owner wallet address"
+                      aria-label="New owner wallet address"
                     />
                     <GhostButton
                       disabled={busy}
                       onClick={() =>
                         act(async () => {
-                          if (!handoverTo.trim()) throw new Error("Enter the new employer wallet address.");
+                          if (!handoverTo.trim()) throw new Error("Enter the new owner wallet address.");
                           await api.handover(group.id, handoverTo.trim(), actor, wallet.signMessage);
                           setHandoverTo("");
-                          return "Handover started. The new employer must connect and accept it here.";
+                          return "Group passing started. The new owner must connect and accept it here.";
                         })
                       }
                     >
-                      Start handover
+                      Pass group on
                     </GhostButton>
                   </div>
                 )}
@@ -441,11 +438,11 @@ export default function GroupPage({ id }: { id: string }) {
               <fieldset disabled={group.scheduleLocked} className="disabled:opacity-50">
                 <legend className="text-sm font-bold text-pine-ink">Add a person</legend>
                 {group.scheduleLocked && (
-                  <p className="mt-1 text-[13px] text-pine-ink/65">Locked until this payday runs. See the note above the people list.</p>
+                  <p className="mt-1 text-[13px] text-pine-ink/65">Wait until this payday is paid before changing people. See the note above the people list.</p>
                 )}
                 <div className="mt-3 space-y-3">
                   <input className={inputCls} value={newPerson.name} onChange={(e) => setNewPerson({ ...newPerson, name: e.target.value })} placeholder="Full name" aria-label="New person name" />
-                  <input className={`${inputCls} font-mono text-[13px]`} value={newPerson.address} onChange={(e) => setNewPerson({ ...newPerson, address: e.target.value })} placeholder="Wallet address or node identity" aria-label="New person wallet address or node identity" />
+                  <input className={`${inputCls} font-mono text-[13px]`} value={newPerson.address} onChange={(e) => setNewPerson({ ...newPerson, address: e.target.value })} placeholder="Wallet address" aria-label="New person wallet address" />
                   <div className="flex gap-2">
                     <div className="relative flex-1">
                       <input className={`${inputCls} pr-14 font-mono`} value={newPerson.amount} onChange={(e) => setNewPerson({ ...newPerson, amount: e.target.value })} placeholder="0.00" inputMode="decimal" aria-label={`New person amount in ${ASSET}`} />
@@ -473,7 +470,7 @@ export default function GroupPage({ id }: { id: string }) {
               <div className="border-t border-pine-ink pt-5">
                 <h3 className="text-sm font-bold text-pine-ink">Close the group</h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-pine-ink/65">
-                  Closing stops every future payday. Started paydays and held shares can still be paid and collected. Type the
+                  Closing stops every future payday. Paydays already due and money waiting to collect can still be paid. Type the
                   group name exactly to confirm.
                 </p>
                 <div className="mt-3 flex gap-2">
@@ -506,7 +503,7 @@ export default function GroupPage({ id }: { id: string }) {
         <section aria-labelledby="slips-h">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h2 id="slips-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink sm:text-4xl">
-              Payslips
+              Receipts
               {group.name === "Demo crew" && (
                 <span className="ml-3 align-middle text-sm font-bold normal-case tracking-normal text-pine">
                   Last 5 demo paydays
@@ -516,8 +513,8 @@ export default function GroupPage({ id }: { id: string }) {
             <div className="flex gap-2">
               {(
                 [
-                  ["all", "Every payslip"],
-                  ["mine", "Your payslips"],
+                  ["all", "Every receipt"],
+                  ["mine", "Your receipts"],
                 ] as const
               ).map(([tab, label]) => (
                 <button
@@ -532,20 +529,20 @@ export default function GroupPage({ id }: { id: string }) {
                   {label}
                 </button>
               ))}
-              <GhostButton onClick={() => go(`/proof/${group.id}`)}>Proof</GhostButton>
+              <GhostButton onClick={() => go(`/proof/${group.id}`)}>Receipts</GhostButton>
             </div>
           </div>
           {slipTab === "mine" && !wallet.address && (
             <p className="mt-4 text-[15px] text-pine-ink/70">
-              Connect your wallet and your payslips will show here. Every payslip is public under
+              Connect your wallet and your payslips will show here. Every receipt is public under
               the other tab either way.
             </p>
           )}
           {shownSlips.length === 0 ? (
             <p className="mt-4 text-[15px] text-pine-ink/70">
               {slipTab === "mine" && wallet.address
-                ? "No payslips for your connected wallet in this group yet."
-                : "No payday has run yet. Payslips appear here the moment one does."}
+                ? "No receipts for your connected wallet in this group yet."
+                : "No payday has run yet. Receipts appear here the moment one does."}
             </p>
           ) : (
             <PayslipPeriods

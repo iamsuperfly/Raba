@@ -147,12 +147,12 @@ export async function requireSignedAction(options: {
 }): Promise<void> {
   if (!options.auth) {
     throw new DomainError(
-      "Sign this action with your wallet first. Employer actions need a wallet signature.",
+      "Sign this action with your wallet first. Employer actions need a wallet approval.",
       401,
     );
   }
   if (Math.abs(options.now - options.auth.issuedAt) > 10 * 60 * 1000) {
-    throw new DomainError("That wallet signature is stale. Sign again.", 401);
+    throw new DomainError("That approval is old. Please approve again.", 401);
   }
   const message = actionMessage(
     options.action,
@@ -162,7 +162,7 @@ export async function requireSignedAction(options: {
   );
   const hash = signatureHash(message, options.auth.signature);
   if (options.isUsed(hash)) {
-    throw new DomainError("That wallet signature was already used. Sign again.", 401);
+    throw new DomainError("That approval was already used. Please approve again.", 401);
   }
   const ok = await options.verifier(
     options.address,
@@ -171,7 +171,7 @@ export async function requireSignedAction(options: {
   );
   if (!ok) {
     throw new DomainError(
-      "That wallet signature does not match this address. Sign with the connected wallet.",
+      "That wallet approval does not match this address. Sign with the connected wallet.",
       401,
     );
   }

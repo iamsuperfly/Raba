@@ -11,10 +11,10 @@
 //   keysend needs a node pubkey. That payment fails in plain words and
 //   the share is held for the person to collect with a node pubkey or
 //   an invoice later.
-// - After send_payment we poll get_payment with the payment hash until
+// - After send_payment we poll get_payment with the payment record until
 //   the status is Success or Failed, or the timeout passes. A timeout is
 //   reported as a failure to the caller, and the share is held. The
-//   payment hash is kept on the payslip either way when fnn gave one.
+//   payment record is kept on the payslip either way when fnn gave one.
 // - RPC integer fields are hex strings, for example amount "0x5f5e100"
 //   for 1 RUSD (100000000 base units).
 //
@@ -146,7 +146,7 @@ export class FiberRail implements PaymentRail {
     }
     const body = (await response.json()) as RpcResponse;
     if (body.error) {
-      throw new Error(body.error.message ?? "Fiber node refused the payment.");
+      throw new Error(body.error.message ?? "The payment was refused.");
     }
     return body.result ?? {};
   }
@@ -161,7 +161,7 @@ export class FiberRail implements PaymentRail {
       if (!this.rusdTypeScript) {
         return {
           ok: false,
-          reason: `${this.assetSymbol} is not set up on this service yet, so this payment cannot be sent.`,
+          reason: `${this.assetSymbol} is not ready yet, so this payment cannot be sent.`,
         };
       }
       params.target_pubkey = request.to.nodePubkey;
@@ -171,7 +171,7 @@ export class FiberRail implements PaymentRail {
       return {
         ok: false,
         reason:
-          "This person has no Fiber node address or invoice to pay, so the share is held.",
+          "This person has no wallet address Raba can pay, so their money is waiting safely.",
       };
     }
 
@@ -184,14 +184,14 @@ export class FiberRail implements PaymentRail {
         reason:
           error instanceof Error
             ? error.message
-            : "The Fiber node could not send this payment.",
+            : "This payment could not be sent.",
       };
     }
 
     const paymentHash =
       typeof sent.payment_hash === "string" ? sent.payment_hash : undefined;
     if (!paymentHash) {
-      return { ok: false, reason: "The Fiber node gave no payment hash." };
+      return { ok: false, reason: "No payment record came back." };
     }
 
     const deadline = Date.now() + this.timeoutMs;
@@ -215,7 +215,7 @@ export class FiberRail implements PaymentRail {
       if (Date.now() >= deadline) {
         return {
           ok: false,
-          reason: "The payment did not finish in time, so the share is held.",
+          reason: "The payment did not finish in time, so the money is waiting safely.",
         };
       }
       await this.sleepFn(this.pollIntervalMs);
@@ -229,7 +229,7 @@ export class FiberRail implements PaymentRail {
           reason:
             error instanceof Error
               ? error.message
-              : "Could not check this payment on the Fiber node.",
+              : "Could not check this payment.",
         };
       }
     }

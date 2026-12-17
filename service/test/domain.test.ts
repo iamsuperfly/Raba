@@ -206,7 +206,7 @@ test("free balance floors at zero when the group is underfunded", async () => {
   assert.equal(owedRun.run.paidCount, 0);
   assert.equal(owedRun.run.heldCount, 2);
   assert.ok(owedRun.payslips.every((slip) => slip.status === "held"));
-  assert.match(owedRun.payslips[0]?.failureReason ?? "", /held and owed/);
+  assert.match(owedRun.payslips[0]?.failureReason ?? "", /waiting safely/);
   await ctx.service.fund(id, "anyone", 10n * RUSD);
   const paid = await ctx.service.payHeld(id, EMPLOYER);
   assert.equal(paid.length, 3);
@@ -219,9 +219,9 @@ test("withdraw is refused above free balance and allowed up to it", async () => 
   // Owed 5.5, free 5.5.
   await assert.rejects(
     ctx.service.withdraw(id, EMPLOYER, 6n * RUSD),
-    /more than the free balance/,
+    /more than the spare money/,
   );
-  await assert.rejects(ctx.service.withdraw(id, RUNNER, 1n * RUSD), /Only the employer/);
+  await assert.rejects(ctx.service.withdraw(id, RUNNER, 1n * RUSD), /Only the group owner/);
   const view = await ctx.service.withdraw(id, EMPLOYER, 11n * RUSD / 2n);
   assert.equal(view.group.balanceBaseUnits, 11n * RUSD / 2n);
   assert.equal(view.freeBaseUnits, 0n);
@@ -236,7 +236,7 @@ test("held shares cannot be withdrawn", async () => {
   const view = ctx.service.getGroup(id);
   assert.equal(view.group.balanceBaseUnits, 2n * RUSD);
   assert.equal(view.freeBaseUnits, 0n);
-  await assert.rejects(ctx.service.withdraw(id, EMPLOYER, 1n), /free balance/);
+  await assert.rejects(ctx.service.withdraw(id, EMPLOYER, 1n), /spare money/);
 });
 
 test("people cannot change while a started period is unpaid", async () => {
@@ -265,7 +265,7 @@ test("add, change and remove people rules", async () => {
       ckbAddress: "ckt1chidi",
       amountBaseUnits: RUSD,
     }),
-    /Only the employer/,
+    /Only the group owner/,
   );
   await assert.rejects(
     ctx.service.addPerson(id, EMPLOYER, {
@@ -324,24 +324,24 @@ test("close stops future periods, started paydays still run, runway is zero", as
 test("handover is two steps and can be cancelled before accept", async () => {
   const ctx = setup();
   const id = await fundedGroup(ctx);
-  await assert.rejects(ctx.service.acceptHandover(id, "ckt1new"), /no handover/);
+  await assert.rejects(ctx.service.acceptHandover(id, "ckt1new"), /no group pass/);
   await ctx.service.startHandover(id, EMPLOYER, "ckt1new");
   // Old employer is still employer until accept.
   assert.equal(ctx.service.getGroup(id).group.employer, EMPLOYER);
-  await assert.rejects(ctx.service.acceptHandover(id, "ckt1other"), /Only the new employer/);
+  await assert.rejects(ctx.service.acceptHandover(id, "ckt1other"), /Only the named new owner/);
   await assert.rejects(
     ctx.service.startHandover(id, EMPLOYER, "ckt1third"),
     /already waiting/,
   );
   await ctx.service.cancelHandover(id, EMPLOYER);
-  await assert.rejects(ctx.service.acceptHandover(id, "ckt1new"), /no handover/);
+  await assert.rejects(ctx.service.acceptHandover(id, "ckt1new"), /no group pass/);
   await ctx.service.startHandover(id, EMPLOYER, "ckt1new");
   const view = await ctx.service.acceptHandover(id, "ckt1new");
   assert.equal(view.group.employer, "ckt1new");
   assert.equal(view.group.pendingEmployer, undefined);
   await assert.rejects(
     ctx.service.startHandover(id, EMPLOYER, "ckt1x"),
-    /Only the employer/,
+    /Only the group owner/,
   );
 });
 
@@ -416,7 +416,7 @@ test("validation limits", () => {
   );
 });
 
-test("runner tip is paid to the runner and recorded", async () => {
+test("payday tip is paid to the runner and recorded", async () => {
   const ctx = setup();
   const id = await fundedGroup(ctx);
   const result = await ctx.service.runPayday(id, RUNNER);
@@ -445,7 +445,7 @@ test("tip failure holds the tip for the runner and never re-pays people", async 
   assert.equal(ctx.service.getGroup(id).totalHeldBaseUnits, RUSD / 2n);
   await assert.rejects(
     ctx.service.collectHeld(id, tipSlip.id, "ckt1someone"),
-    /Only the runner/,
+    /Only the person who earned this tip/,
   );
   ctx.rail.failFor.clear();
   const collected = await ctx.service.collectHeld(id, tipSlip.id, RUNNER);
@@ -559,24 +559,24 @@ test("a rail that throws holds the share instead of losing it", async () => {
   assert.equal(result.view.freeBaseUnits, 100n * RUSD - 11n * RUSD / 2n);
 });
 
-test("auto-run pays due groups automatically, tip to service runner, exactly once", async () => {
+test("auto-pay pays due groups automatically, tip to auto-pay, exactly once", async () => {
   const ctx = setup();
   const id = await fundedGroup(ctx);
   assert.equal(ctx.service.getGroup(id).group.autoRun, true);
   const results = await ctx.service.autoRunDue();
   assert.equal(results.length, 1);
   assert.equal(results[0]?.run.auto, true);
-  assert.equal(results[0]?.run.runner, "Raba service runner");
+  assert.equal(results[0]?.run.runner, "Raba auto-pay");
   assert.equal(results[0]?.run.paidCount, 2);
   const tip = results[0]?.payslips.find((s) => s.kind === "tip");
   assert.equal(tip?.status, "paid");
-  assert.equal(tip?.personName, "Raba service runner");
+  assert.equal(tip?.personName, "Raba auto-pay");
   // Second tick: nothing due, nobody paid twice.
   assert.equal((await ctx.service.autoRunDue()).length, 0);
   await assert.rejects(ctx.service.runPayday(id, RUNNER), /already been paid/);
 });
 
-test("auto-run clears missed periods oldest first and manual run still works when paused", async () => {
+test("auto-pay clears missed periods oldest first and manual run still works when paused", async () => {
   const ctx = setup();
   const id = await fundedGroup(ctx);
   ctx.advance(2 * 3600 * 1000);
@@ -591,11 +591,11 @@ test("auto-run clears missed periods oldest first and manual run still works whe
   assert.equal(manual.run.runner, RUNNER);
   await assert.rejects(
     ctx.service.setAutoRun(id, RUNNER, true),
-    /Only the employer/,
+    /Only the group owner/,
   );
 });
 
-test("auto-run with insufficient balance holds shares owed, no auto debit", async () => {
+test("auto-pay with insufficient balance holds shares owed, no auto debit", async () => {
   const ctx = setup();
   const view = ctx.service.createGroup(groupInput());
   const id = view.group.id;
@@ -605,5 +605,5 @@ test("auto-run with insufficient balance holds shares owed, no auto debit", asyn
   assert.equal(results[0]?.run.heldCount, 2);
   assert.equal(results[0]?.view.group.balanceBaseUnits, 0n);
   assert.ok((results[0]?.view.totalHeldBaseUnits ?? 0n) > 0n);
-  assert.equal(ctx.service.heldFor("Raba service runner").length, 1);
+  assert.equal(ctx.service.heldFor("Raba auto-pay").length, 1);
 });

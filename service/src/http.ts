@@ -74,7 +74,7 @@ export function groupJson(view: GroupView) {
     freeBaseUnits: view.freeBaseUnits.toString(),
     freeRUSD: formatRusd(view.freeBaseUnits),
     runwayPeriods: view.runwayPeriods.toString(),
-    // Plain aliases for the web app: free balance covers this many
+    // Plain aliases for the web app: money left covers this many
     // future paydays beyond money already owed or held.
     freeRunwayPeriods: view.runwayPeriods.toString(),
     owedPeriods: view.unpaidStartedPeriods,
@@ -172,12 +172,12 @@ async function readBody(request: IncomingMessage): Promise<Body> {
   try {
     const parsed = JSON.parse(text) as unknown;
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new DomainError("Send a JSON object.");
+      throw new DomainError("That request could not be read.");
     }
     return parsed as Body;
   } catch (error) {
     if (error instanceof DomainError) throw error;
-    throw new DomainError("That request body is not valid JSON.");
+    throw new DomainError("That request could not be read.");
   }
 }
 
@@ -213,7 +213,7 @@ function personInput(body: Body, fallbackAmount?: bigint): PersonInput {
   const amount = readAmount(body, "amount", false) ?? fallbackAmount;
   if (amount === undefined) {
     throw new DomainError(
-      'Add amountBaseUnits for each person, for example "100000000" for 1 RUSD.',
+      'Add an amount for each person.',
     );
   }
   return {
@@ -236,7 +236,7 @@ function firstPaydayAt(body: Body): number {
     if (!Number.isNaN(parsed)) return parsed;
   }
   throw new DomainError(
-    "Add firstPaydayAt as epoch milliseconds or an ISO time.",
+    "Add the first payday time.",
   );
 }
 
@@ -264,7 +264,7 @@ export function createHttpServer(
     options.bootstrapStatus ??
     ((): BootstrapStatus => ({
       state: "local",
-      detail: "Local run, no hosted bootstrap.",
+      detail: "Running on this computer.",
     }));
   const isLoopback = (request: IncomingMessage) => {
     const addr = request.socket.remoteAddress ?? "";
@@ -300,7 +300,7 @@ export function createHttpServer(
       await signed(action, address, details, body);
     } else if (!isLoopback(request)) {
       throw new DomainError(
-        "This is the hosted demo group. It is funded and managed by the service, not by a visitor wallet. Create your own group to use wallet TUSD.",
+        "This demo group is managed by Raba, not by your wallet. Create your own group to use your test money.",
         403,
       );
     }
@@ -314,7 +314,7 @@ export function createHttpServer(
     const w = await service.walletView(address);
     return {
       address: w.address,
-      // Available to fund groups: on-chain minus already committed.
+      // Ready to use groups: in your wallet minus already committed.
       balanceBaseUnits: w.balanceBaseUnits.toString(),
       balanceRUSD: formatRusd(w.balanceBaseUnits),
       onChainBaseUnits: w.onChainBaseUnits.toString(),
@@ -372,10 +372,10 @@ export function createHttpServer(
         if (parts.length === 2 && method === "GET") {
           return await reply(response, 200, { wallet: await walletJson(address) });
         }
-        // Automatic top-up to 10001 test TUSD, once every 24 hours.
+        // Automatic refill to 10001 test TUSD, once every 24 hours.
         // No signature to receive test money. Idempotent inside the
         // window: a repeat call sends nothing and says when the next
-        // top-up is due.
+        // refill is due.
         if (parts[2] === "auto-topup" && method === "POST") {
           const result = await service.autoTopUp(address);
           return await reply(response, 200, {
@@ -394,7 +394,7 @@ export function createHttpServer(
         if (parts[2] === "held" && method === "GET") {
           return await reply(response, 200, { payslips: service.heldFor(address).map(payslipJson) });
         }
-        throw new DomainError("That route was not found.", 404);
+        throw new DomainError("That page was not found.", 404);
       }
       if (parts[0] !== "groups") {
         if (method === "GET" && options.staticDir) {
@@ -405,7 +405,7 @@ export function createHttpServer(
           );
           if (served) return;
         }
-        throw new DomainError("That route was not found.", 404);
+        throw new DomainError("That page was not found.", 404);
       }
       const body = method === "GET" ? {} : await readBody(request);
 
@@ -433,7 +433,7 @@ export function createHttpServer(
           const isDemoSeed = text(body, "name") === "Demo crew";
           if (isDemoSeed && !isLoopback(request)) {
             throw new DomainError(
-              "Payday must be at least 60 seconds apart for your own group. The 5 second period is the live demo only.",
+              "Payday must be at least 60 seconds apart for your own group. The 5 second payday is the live demo only.",
               403,
             );
           }
@@ -441,10 +441,10 @@ export function createHttpServer(
           if (walletOwned) {
             await signed("create-group", employer, [
               `Name: ${text(body, "name") ?? ""}`,
-              `PeriodSeconds: ${periodSeconds}`,
-              `FirstPaydayAt: ${firstPaydayAt(body)}`,
-              `RunnerTipBaseUnits: ${(readAmount(body, "runnerTip", false) ?? 0n).toString()}`,
-              `People: ${people.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${person.amountBaseUnits.toString()}`).join(";")}`,
+              `Payday every: ${periodSeconds} seconds`,
+              `First payday: ${firstPaydayAt(body)}`,
+              `Payday tip: ${formatRusd(readAmount(body, "runnerTip", false) ?? 0n)} ${asset.symbol}`,
+              `People: ${people.map((person) => `${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${formatRusd(person.amountBaseUnits)} ${asset.symbol}`).join(";")}`,
             ], body);
           }
           const view = service.createGroup({
@@ -483,7 +483,7 @@ export function createHttpServer(
         return await reply(response, 200, proofJson(service.proof(groupId)));
       }
       if (action === "fund" && method === "POST") {
-        await guardEmployer(request, "fund-group", groupId, text(body, "from") ?? "", [`Group: ${groupId}`, `AmountBaseUnits: ${(readAmount(body, "amount") as bigint).toString()}`], body);
+        await guardEmployer(request, "add-money", groupId, text(body, "from") ?? "", [`Group: ${groupId}`, `Amount: ${formatRusd(readAmount(body, "amount") as bigint)} ${asset.symbol}`], body);
         const view = await service.fund(
           groupId,
           text(body, "from") ?? "",
@@ -492,7 +492,7 @@ export function createHttpServer(
         return await reply(response, 200, { group: groupJson(view) });
       }
       if (action === "withdraw" && method === "POST") {
-        await guardEmployer(request, "withdraw", groupId, employerOf(request, body), [`Group: ${groupId}`, `AmountBaseUnits: ${(readAmount(body, "amount") as bigint).toString()}`], body);
+        await guardEmployer(request, "take-spare-money-out", groupId, employerOf(request, body), [`Group: ${groupId}`, `Amount: ${formatRusd(readAmount(body, "amount") as bigint)} ${asset.symbol}`], body);
         const view = await service.withdraw(
           groupId,
           employerOf(request, body),
@@ -502,7 +502,7 @@ export function createHttpServer(
       }
       if (action === "people" && parts.length === 3 && method === "POST") {
         const person = personInput(body);
-        await guardEmployer(request, "add-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `Person: ${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${person.amountBaseUnits.toString()}`], body);
+        await guardEmployer(request, "add-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `Person: ${person.name}|${person.ckbAddress ?? person.payeeNodePubkey ?? person.invoice ?? ""}|${formatRusd(person.amountBaseUnits)} ${asset.symbol}`], body);
         const view = await service.addPerson(
           groupId,
           employerOf(request, body),
@@ -514,7 +514,7 @@ export function createHttpServer(
         const personId = parts[3] ?? "";
         if (method === "PATCH") {
           const amount = readAmount(body, "amount", false);
-          await guardEmployer(request, "update-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `PersonId: ${personId}`, `Name: ${text(body, "name") ?? ""}`, `Address: ${text(body, "ckbAddress") || text(body, "payeeNodePubkey") || text(body, "invoice") || ""}`, `AmountBaseUnits: ${amount?.toString() ?? ""}`], body);
+          await guardEmployer(request, "update-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `Person: ${personId}`, `Name: ${text(body, "name") ?? ""}`, `Address: ${text(body, "ckbAddress") || text(body, "payeeNodePubkey") || text(body, "invoice") || ""}`, `Amount: ${amount !== undefined ? `${formatRusd(amount)} ${asset.symbol}` : ""}`], body);
           const view = await service.updatePerson(
             groupId,
             employerOf(request, body),
@@ -532,7 +532,7 @@ export function createHttpServer(
           return await reply(response, 200, { group: groupJson(view) });
         }
         if (method === "DELETE") {
-          await guardEmployer(request, "remove-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `PersonId: ${personId}`], body);
+          await guardEmployer(request, "remove-person", groupId, employerOf(request, body), [`Group: ${groupId}`, `Person: ${personId}`], body);
           const view = await service.removePerson(
             groupId,
             employerOf(request, body),
@@ -549,7 +549,7 @@ export function createHttpServer(
       if (action === "handover" && method === "POST") {
         const step = parts[3];
         if (step === "start") {
-          await guardEmployer(request, "handover-start", groupId, employerOf(request, body), [`Group: ${groupId}`, `NewEmployer: ${text(body, "newEmployer") ?? ""}`], body);
+          await guardEmployer(request, "pass-group-start", groupId, employerOf(request, body), [`Group: ${groupId}`, `New owner: ${text(body, "newEmployer") ?? ""}`], body);
           const view = await service.startHandover(
             groupId,
             employerOf(request, body),
@@ -558,7 +558,7 @@ export function createHttpServer(
           return await reply(response, 200, { group: groupJson(view) });
         }
         if (step === "cancel") {
-          await guardEmployer(request, "handover-cancel", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
+          await guardEmployer(request, "pass-group-cancel", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
           const view = await service.cancelHandover(
             groupId,
             employerOf(request, body),
@@ -568,7 +568,7 @@ export function createHttpServer(
         if (step === "accept") {
           const group = service.getGroup(groupId).group;
           if (group.walletOwned) {
-            await signed("handover-accept", text(body, "newEmployer") ?? employerOf(request, body), [`Group: ${groupId}`], body);
+            await signed("pass-group-accept", text(body, "newEmployer") ?? employerOf(request, body), [`Group: ${groupId}`], body);
           }
           const view = await service.acceptHandover(
             groupId,
@@ -577,17 +577,17 @@ export function createHttpServer(
           return await reply(response, 200, { group: groupJson(view) });
         }
       }
-      if (action === "pay-held" && method === "POST") {
-        await guardEmployer(request, "pay-held", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
+      if (action === "send-waiting-money" && method === "POST") {
+        await guardEmployer(request, "send-waiting-money", groupId, employerOf(request, body), [`Group: ${groupId}`], body);
         const paid = await service.payHeld(groupId, employerOf(request, body));
         return await reply(response, 200, {
           payslips: paid.map(payslipJson),
           group: groupJson(service.getGroup(groupId)),
         });
       }
-      if (action === "auto-run" && method === "POST") {
+      if ((action === "auto-pay" || action === "auto-run") && method === "POST") {
         const enabled = body.enabled !== false;
-        await guardEmployer(request, "set-auto-run", groupId, employerOf(request, body), [`Group: ${groupId}`, `AutoRun: ${enabled ? "on" : "off"}`], body);
+        await guardEmployer(request, "set-auto-pay", groupId, employerOf(request, body), [`Group: ${groupId}`, `Auto-pay: ${enabled ? "on" : "off"}`], body);
         const view = await service.setAutoRun(groupId, employerOf(request, body), enabled);
         return await reply(response, 200, { group: groupJson(view) });
       }
@@ -603,10 +603,10 @@ export function createHttpServer(
           group: groupJson(result.view),
         });
       }
-      if (action === "collect-held" && method === "POST") {
+      if (action === "collect-waiting-money" && method === "POST") {
         const collector = text(body, "collector") ?? "";
         if (collector.startsWith("ckt1")) {
-          await signed("collect-held", collector, [`Group: ${groupId}`, `Payslip: ${text(body, "payslipId") ?? ""}`], body);
+          await signed("collect-waiting-money", collector, [`Group: ${groupId}`, `Receipt: ${text(body, "payslipId") ?? ""}`], body);
         }
         const slip = await service.collectHeld(
           groupId,
@@ -623,13 +623,13 @@ export function createHttpServer(
           group: groupJson(service.getGroup(groupId)),
         });
       }
-      throw new DomainError("That route was not found.", 404);
+      throw new DomainError("That page was not found.", 404);
     } catch (error) {
       if (error instanceof DomainError) {
         return await reply(response, error.status, { error: error.message });
       }
       return await reply(response, 500, {
-        error: "Something went wrong on the service. Try again.",
+        error: "Something went wrong. Try again.",
       });
     }
   });

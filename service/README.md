@@ -2,7 +2,7 @@
 
 Scheduled payday on Fiber testnet. An employer sets up a group of people,
 funds it, payday runs automatically when a period is due, and anyone can also run it manually and earn a small
-runner tip. Amounts are in the group asset with 8 decimals, stored and
+payday tip. Amounts are in the group asset with 8 decimals, stored and
 sent as integer base units (1 unit = 100000000 base units). The live demo
 pays TUSD, Test Dollar, a self-issued test stablecoin deployed following
 organiser guidance because the RUSD faucet is down. It is not RUSD and not
@@ -46,7 +46,7 @@ Names only in `.env.example`, values stay out of git.
 | `FIBER_POLL_INTERVAL_MS` | How often to check a payment, default 250 |
 | `RABA_RAIL` | Leave unset for Fiber. `fake` only for a local demo |
 | `RABA_TREASURY` | Leave unset for the on-chain treasury. `fake` only for a local demo |
-| `RABA_AUTO_RUN_INTERVAL_MS` | Auto-run check interval, default 1000. `0` turns the checker off |
+| `RABA_AUTO_PAY_INTERVAL_MS` | Auto-pay check interval, default 1000. `0` turns the checker off |
 
 The asset type script is config, not code, because the testnet token can
 be redeployed. In the hosted demo the bootstrap derives the TUSD type
@@ -62,9 +62,9 @@ its own keys and this service only talks to its local RPC.
 - Payday repeats every period, starting at the first payday time. User
   groups run from 60 seconds to 366 days. The hosted demo group pays
   every 5 seconds and can only be seeded by the service over loopback.
-  The runner tip is 0 to 10 in the group asset, TUSD in the live demo.
-- Auto-run checks due groups every second and runs them, tip to the Raba
-  service runner, catching up missed periods oldest first. Anyone can
+  The payday tip is 0 to 10 in the group asset, TUSD in the live demo.
+- Auto-pay checks due groups every second and runs them, tip to the Raba
+  auto-pay, catching up missed periods oldest first. Anyone can
   also run payday manually once a period is due, named by wallet address
   string, and earns the tip. Each person is paid exactly once per period.
   User groups pay in stored order. Demo people are paid in parallel over
@@ -77,7 +77,7 @@ its own keys and this service only talks to its local RPC.
 - If paying one person fails, that share is held for that person to
   collect later. Everyone else is still paid. Only that person can
   collect it.
-- If the runner tip fails after people are paid, the tip is held for the
+- If the payday tip fails after people are paid, the tip is held for the
   runner to collect. People are never paid twice to fix a tip.
 - Money owed for a started period cannot be withdrawn. Owed is unpaid
   started periods times (period total plus tip), plus everything held.
@@ -116,8 +116,8 @@ Employer only actions take the employer address from the
 | --- | --- | --- | --- |
 | `GET /health` | anyone | | `{ ok: true }` |
 | `POST /groups` | employer | `name`, `employer`, `people[]` (`name`, `payeeLabel`, `payeeNodePubkey`, `ckbAddress`, `invoice`, `amountBaseUnits`), `amountPerPersonBaseUnits` as a shared default, `periodSeconds`, `firstPaydayAt` (epoch ms or ISO), `runnerTipBaseUnits` | 201 group |
-| `GET /groups` | anyone | | list of groups with owed periods, free balance covers, auto-run |
-| `GET /groups/:id` | anyone | | one group with owed periods, free balance covers, auto-run, next payday |
+| `GET /groups` | anyone | | list of groups with owed periods, free balance covers, auto-pay |
+| `GET /groups/:id` | anyone | | one group with owed periods, free balance covers, auto-pay, next payday |
 | `POST /groups/:id/fund` | anyone | `from`, `amountBaseUnits` | group |
 | `POST /groups/:id/withdraw` | employer | `amountBaseUnits` | group |
 | `POST /groups/:id/people` | employer | one person | 201 group |
@@ -128,9 +128,9 @@ Employer only actions take the employer address from the
 | `POST /groups/:id/handover/cancel` | employer | | group |
 | `POST /groups/:id/handover/accept` | new employer | `newEmployer` | group |
 | `POST /groups/:id/run` | anyone | `runner` | manual run, run record with `ours` and `auto` flags, payslips, group |
-| `POST /groups/:id/auto-run` | employer, signed for wallet groups | `enabled` | group with `autoRun` on or off |
-| `POST /groups/:id/collect-held` | the person or runner owed, signed for wallet addresses | `payslipId`, `collector`, optional `nodePubkey`, `ckbAddress`, `invoice` for where to send it | payslip, group |
-| `POST /groups/:id/pay-held` | employer, signed for wallet groups | | held payslips paid oldest first, group |
+| `POST /groups/:id/auto-pay` | group owner, signed for wallet groups | `enabled` | group with `autoRun` on or off |
+| `POST /groups/:id/collect-waiting-money` | the person waiting to collect, signed for wallet addresses | `payslipId`, `collector`, optional `nodePubkey`, `ckbAddress`, `invoice` for where to send it | payslip, group |
+| `POST /groups/:id/send-waiting-money` | group owner, signed for wallet groups | | waiting money sent oldest first, group |
 | `GET /groups/:id/payslips` | anyone | optional `?limit=N` for the latest N | payslips, tips included with `kind: "tip"` |
 | `GET /wallets/:address` | anyone | | wallet balance on chain, committed, available, next automatic refill |
 | `POST /wallets/:address/auto-topup` | anyone, no signature to receive | | wallet, amount topped up, transaction hash when sent. Idempotent inside the 24 hour window |
@@ -162,7 +162,7 @@ Two rails implement it.
   status is Success or Failed, or the timeout passes. A timeout holds the
   share rather than guessing. RPC integer fields are hex strings both
   ways, including the fee.
-- Runner tips and employer withdrawals use the same rail. A runner or
+- Payday tips and employer withdrawals use the same rail. A runner or
   employer string that looks like a compressed node pubkey (66 hex
   characters, `02` or `03` prefix) is paid by keysend. Anything else is
   carried as a CKB address and will be held or refused in plain words

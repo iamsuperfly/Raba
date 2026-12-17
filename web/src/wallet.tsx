@@ -7,15 +7,15 @@ import { api } from "./api";
   1. Get test wallet, one click. A wallet is generated in this
      browser and stored in this browser only. No key is ever shown,
      downloaded, exported or recovered anywhere in the app. It is
-     test money on CKB testnet, labelled that way everywhere it
+     test money , labelled that way everywhere it
      appears. It signs its own money-moving actions in the browser.
-  2. Connect an existing wallet through CCC on CKB testnet, JoyID
+  2. Connect an existing wallet through CCC , JoyID
      Passkey first, MetaMask and SubWallet when CCC offers them.
      The CCC code loads in the background so the app stays light.
 
   Either way, opening or connecting a wallet tops it up
   automatically to 10001 test TUSD, at most once every 24 hours,
-  with no signature to receive. Money-moving actions stay signed.
+  with no approval needed to receive. Money-moving actions stay signed.
 */
 
 export interface WalletSignature {
@@ -36,7 +36,7 @@ export interface WalletState {
   connect: () => void;
   disconnect: () => void;
   signMessage: SignMessage;
-  // Auto top-up runs on connect and on open. topUpVersion rises
+  // Auto refill runs on connect and on open. topUpVersion rises
   // after each finished check so panels can refresh their balance.
   topUpVersion: number;
   topUpMessage: string | null;
@@ -51,7 +51,7 @@ const WalletContext = React.createContext<WalletState>({
   connect: () => {},
   disconnect: () => {},
   signMessage: async () => {
-    throw new Error("Get a test wallet or connect your wallet first, then sign.");
+    throw new Error("Get a test wallet or connect your wallet first.");
   },
   topUpVersion: 0,
   topUpMessage: null,
@@ -245,7 +245,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         ? (bridge?.address ?? null)
         : null;
 
-  // Auto top-up on connect and on open, once per address per
+  // Auto refill on connect and on open, once per address per
   // session here, and at most once every 24 hours on the service.
   React.useEffect(() => {
     if (!address || topUpAttempted.current.has(address)) return;
@@ -257,7 +257,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         if (!live) return;
         setTopUpMessage(
           result.toppedUpCents > 0
-            ? `Topped up automatically to 10001 test TUSD. No signature needed to receive test money.`
+            ? `Refilled automatically to 10001 test TUSD. No approval needed to receive test money.`
             : null,
         );
         setTopUpVersion((v) => v + 1);
@@ -268,7 +268,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setTopUpMessage(
           error instanceof Error
             ? error.message
-            : "The automatic test TUSD top-up could not be sent yet.",
+            : "The automatic test TUSD refill could not be sent yet.",
         );
         setTopUpVersion((v) => v + 1);
       });
@@ -321,7 +321,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         return testSignRef.current(message);
       }
       if (kind === "connected" && bridge) return bridge.signMessage(message);
-      throw new Error("Get a test wallet or connect your wallet first, then sign.");
+      throw new Error("Get a test wallet or connect your wallet first.");
     },
     topUpVersion,
     topUpMessage,

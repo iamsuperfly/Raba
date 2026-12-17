@@ -259,6 +259,6 @@ test("wallet balance reads on chain, spent ledger stops double counting", async 
   // Same on-chain coins cannot fund a second group beyond the balance.
   await assert.rejects(
     ctx.service.fund(group.group.id, OWNER, 2n * RUSD),
-    /on chain, minus TUSD already committed/,
+    /minus TUSD already put into groups/,
   );
 });

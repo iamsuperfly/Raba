@@ -8,8 +8,8 @@ export const ASSET_NOTE: string =
   ASSET === "RUSD"
     ? "Amounts are in RUSD."
     : ASSET === "TUSD"
-      ? "This live demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed on CKB testnet following organiser guidance because the RUSD faucet is down. It is not RUSD and not USDC. Raba is RUSD ready when the faucet returns."
-      : `This live demo pays in ${ASSET} on Fiber testnet, for real. RUSD is not available yet, so no payment here is RUSD.`;
+      ? "TUSD is test money made for this demo because RUSD was not available. It is not RUSD and not USDC."
+      : `This demo pays in ${ASSET}. RUSD is not available yet, so no payment here is RUSD.`;
 
 export const rusd = (cents: number): string =>
   (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

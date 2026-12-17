@@ -7,7 +7,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { emptyState, type State } from "./types.ts";
+import { emptyState, normalizeStateLabels, type State } from "./types.ts";
 
 export interface Store {
   load(): State;
@@ -35,7 +35,7 @@ function parse<T>(text: string): T {
 export class MemoryStore implements Store {
   private snapshot: string | undefined;
   load(): State {
-    return this.snapshot ? parse<State>(this.snapshot) : emptyState();
+    return normalizeStateLabels(this.snapshot ? parse<State>(this.snapshot) : emptyState());
   }
   save(state: State): void {
     this.snapshot = stringify(state);
@@ -79,7 +79,7 @@ export class SqliteStore implements Store {
     state.runs.sort((a, b) => a.timestamp - b.timestamp || a.period - b.period);
     state.ledger.sort((a, b) => a.timestamp - b.timestamp);
     state.groups.sort((a, b) => a.createdAt - b.createdAt);
-    return state;
+    return normalizeStateLabels(state);
   }
 
   save(state: State): void {
@@ -133,7 +133,7 @@ export function dataDirFromEnv(env: NodeJS.ProcessEnv = process.env): string {
 // latest snapshot waiting, so a burst of saves becomes one write.
 // The HTTP layer flushes before answering a change, and the process
 // flushes on SIGTERM, so a redeploy does not erase groups, payslips,
-// top-up records or the spent ledger. The service role key arrives
+// refill records or the spent ledger. The service role key arrives
 // through the environment only and never enters the repo or logs.
 export class SupabaseStore implements Store {
   private snapshot: State;
@@ -182,8 +182,7 @@ export class SupabaseStore implements Store {
     const rows = (await response.json()) as { state: unknown }[];
     const initial =
       rows.length > 0 ? parse<State>(JSON.stringify(rows[0]?.state)) : emptyState();
-    initial.wallets ??= [];
-    initial.usedSignatures ??= [];
+    normalizeStateLabels(initial);
     const store = new SupabaseStore(base, serviceRoleKey, initial, fetchImpl);
     if (rows.length === 0) {
       store.save(initial);
@@ -193,7 +192,7 @@ export class SupabaseStore implements Store {
   }
 
   load(): State {
-    return parse<State>(stringify(this.snapshot));
+    return normalizeStateLabels(parse<State>(stringify(this.snapshot)));
   }
 
   save(state: State): void {

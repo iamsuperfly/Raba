@@ -88,7 +88,7 @@ const NavIcon = ({ label, size = 22 }: { label: string; size?: number }) => {
         <path d="M3 11 H21 M16 15.5 H18.5" />
       </svg>
     );
-  if (label === "Proof")
+  if (label === "Receipts")
     return (
       <svg {...common}>
         <path d="M12 3 L20 5.5 V11 C20 16 16.5 19.5 12 21 C7.5 19.5 4 16 4 11 V5.5 Z" />
@@ -110,11 +110,11 @@ export function Header({ route }: { route: string }) {
     ["Home", "/"],
     ["Create group", "/create"],
     ["My Groups", "/my-groups"],
-    ["Proof", proofPath],
+    ["Receipts", proofPath],
     ["Docs", "/docs"],
   ];
   const active = (label: string, p: string) =>
-    label === "Proof"
+    label === "Receipts"
       ? route.startsWith("/proof/")
       : p === "/"
         ? route === "/"
@@ -128,7 +128,7 @@ export function Header({ route }: { route: string }) {
             <span className="min-w-0">
               <span className="block text-[19px] font-extrabold leading-none tracking-[0.04em] sm:text-[20px]">RABA</span>
               <span className="mt-1 hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-cream/60 sm:block">
-                Scheduled payday on Fiber
+                Scheduled payday
               </span>
             </span>
           </button>
@@ -139,7 +139,7 @@ export function Header({ route }: { route: string }) {
                   <span className="block text-[11px] font-semibold uppercase tracking-wider text-cream/60">
                     {wallet.kind === "test"
                       ? "Test wallet, this browser only"
-                      : `${wallet.walletName ?? "Wallet"} on CKB testnet`}
+                      : `${wallet.walletName ?? "Wallet"} `}
                   </span>
                   <span className="block font-mono text-xs font-bold text-cream" title={wallet.address}>
                     {shortAddress(wallet.address)}
@@ -190,7 +190,7 @@ export function Header({ route }: { route: string }) {
             </button>
           ))}
           <span className="ml-auto text-[13px] font-semibold text-pine-ink/70">
-            Live on Fiber testnet · {ASSET}
+            Live test version on Fiber · {ASSET}
           </span>
         </nav>
       </div>
@@ -225,10 +225,9 @@ export function DemoNotice({ demo }: { demo: boolean }) {
     <div className="border-b border-pine-ink bg-pine text-cream" role="status">
       <p className="mx-auto max-w-[1240px] px-3 py-1.5 text-center text-xs font-medium leading-snug sm:py-2 sm:text-[13px]">
         <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-none bg-cream live-dot align-middle sm:mr-2 sm:h-2 sm:w-2" />
-        <span className="sm:hidden">Demo data: the Raba service is offline. Not live money. Resets on reload.</span>
+        <span className="sm:hidden">Demo only: live payments are not connected. This is not live money and resets on reload.</span>
         <span className="hidden sm:inline">
-          Demo data is showing because the Raba service is offline. Figures here are for trying the
-          product, not live money. Everything resets when you reload.
+          This is a demo because live payments are not connected. Figures here are for trying Raba, not live money. Everything resets when you reload.
         </span>
       </p>
     </div>
@@ -300,7 +299,7 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
           </p>
         </div>
         {slip.status === "held" ? (
-          <Stamp>Held</Stamp>
+          <Stamp>Waiting</Stamp>
         ) : (
           <Stamp animate={animate} delayMs={delayMs + 180}>Paid</Stamp>
         )}
@@ -314,7 +313,7 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
           <dd className="font-mono">#{slip.periodIndex}</dd>
         </div>
         <div className="flex justify-between gap-2">
-          <dt>{slip.status === "held" ? "Held since" : "Paid at"}</dt>
+          <dt>{slip.status === "held" ? "Waiting since" : "Paid at"}</dt>
           <dd>{dateTime(slip.at)}</dd>
         </div>
         {slip.paymentHash && (
@@ -332,7 +331,7 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
           </div>
         )}
         {slip.status === "held" && (
-          <p className="pt-1 font-medium text-pine">This share is safe in the group. It can be collected any time.</p>
+          <p className="pt-1 font-medium text-pine">This money is safe in the group. It can be collected any time.</p>
         )}
       </dl>
     </article>
@@ -341,14 +340,14 @@ export function PayslipCard({ slip, animate = false, index = 0 }: { slip: Paysli
 
 /*
   Payslips grouped by payday, latest first. Inside a payday, people keep
-  group order and the runner tip sits last, whatever time each payment
+  group order and the payday tip sits last, whatever time each payment
   landed. Older paydays stay behind Show older so the page reads in order
   instead of dumping every period at once.
 */
 export function orderPayslips(slips: Payslip[], peopleIds: string[]): Payslip[] {
   const order = new Map(peopleIds.map((id, i) => [id, i]));
   const rank = (s: Payslip) =>
-    s.kind === "tip" || s.personName === "Runner tip"
+    s.kind === "tip" || s.personName === "Payday tip"
       ? Number.MAX_SAFE_INTEGER
       : (order.get(s.personId) ?? order.size);
   return [...slips].sort(
@@ -387,9 +386,9 @@ export function PayslipPeriods({
         const total = periodSlips.reduce((sum, s) => sum + s.amountCents, 0);
         const held = periodSlips.filter((s) => s.status === "held").length;
         const date = periodSlips.reduce((min, s) => (s.at < min ? s.at : min), periodSlips[0].at);
-        const state = held ? `${held} held safe to collect` : "All paid";
+        const state = held ? `${held} kept safe to collect` : "All paid";
         return (
-          <section key={period} aria-label={`Payday ${period} payslips`}>
+          <section key={period} aria-label={`Payday ${period} receipts`}>
             <div className="box flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
               <h3 className="text-[15px] font-extrabold uppercase tracking-[0.04em] text-pine-ink">
                 Payday #{period}
@@ -474,14 +473,14 @@ export function PeriodPicker({
           value={amount}
           onChange={(e) => onChange(e.target.value, unit)}
           inputMode="decimal"
-          aria-label="Payday period amount"
+          aria-label="How often payday happens, number"
           placeholder="2"
         />
         <select
           className="flex-1 border-2 border-pine-ink bg-white px-3 py-2.5 font-bold"
           value={unit}
           onChange={(e) => onChange(amount, e.target.value as PeriodUnit)}
-          aria-label="Payday period unit"
+          aria-label="How often payday happens, time unit"
         >
           <option value="seconds">seconds</option>
           <option value="minutes">minutes</option>
@@ -492,7 +491,7 @@ export function PeriodPicker({
       <p className={`mt-2 text-sm font-bold ${valid ? "text-pine" : "text-red-700"}`}>
         {valid
           ? `Payday every ${amount} ${value === 1 ? unit.slice(0, -1) : unit}.`
-          : "Period must be between 60 seconds and 366 days."}
+          : "Choose a time between 60 seconds and 366 days."}
       </p>
     </fieldset>
   );
@@ -584,13 +583,13 @@ export function Notice({ kind, children }: { kind: "good" | "plain"; children: R
 export function GroupFacts({ group }: { group: Group }) {
   const facts: [string, string][] = [
     ["Balance", `${rusd(group.balanceCents)} ${ASSET}`],
-    ["Owed next payday", `${rusd(group.owedCents)} ${ASSET}`],
-    ["Held for people", `${rusd(group.heldCents)} ${ASSET}`],
-    ["Free to withdraw", `${rusd(Math.max(0, group.freeCents))} ${ASSET}`],
-    ["Free balance covers", group.runwayPaydays === 1 ? "1 future payday" : `${group.runwayPaydays.toLocaleString()} future paydays`],
-    ["Owed periods", group.owedPeriods === 1 ? "1 period owed" : `${group.owedPeriods} periods owed`],
-    ["Auto-run", group.autoRun ? "On, pays itself" : "Off, manual only"],
-    ["Schedule", periodLabel(group.periodSeconds)],
+    ["Set aside for next payday", `${rusd(group.owedCents)} ${ASSET}`],
+    ["Waiting to collect", `${rusd(group.heldCents)} ${ASSET}`],
+    ["You can take out", `${rusd(Math.max(0, group.freeCents))} ${ASSET}`],
+    ["Money left covers", group.runwayPaydays === 1 ? "1 future payday" : `${group.runwayPaydays.toLocaleString()} future paydays`],
+    ["Paydays waiting", group.owedPeriods === 1 ? "1 payday waiting" : `${group.owedPeriods} paydays waiting`],
+    ["Auto-pay", group.autoRun ? "On, pays itself" : "Off, press Run payday only"],
+    ["How often", periodLabel(group.periodSeconds)],
   ];
   return (
     <dl className="grid grid-cols-2 gap-px overflow-hidden border-2 border-pine-ink bg-pine-ink shadow-[6px_6px_0_#02120b] sm:grid-cols-3">
@@ -608,7 +607,7 @@ export function Footer() {
   const proofPath = useProofPath();
   const links: { label: string; path?: string; href?: string }[] = [
     { label: "Create group", path: "/create" },
-    { label: "Proof", path: proofPath },
+    { label: "Receipts", path: proofPath },
     { label: "Raba docs", path: "/docs" },
     { label: "GitHub", href: "https://github.com/iamsuperfly/Raba" },
   ];
@@ -650,7 +649,7 @@ export function Footer() {
             </nav>
           </div>
           <p className="mx-auto max-w-2xl pt-5 text-center text-sm leading-relaxed text-cream/75">
-            {ASSET_NOTE} Testnet money, not real money.
+            {ASSET_NOTE} Test money, not real money.
           </p>
           <div className="footer-giant" aria-hidden="true">
             RABA
@@ -658,7 +657,7 @@ export function Footer() {
         </div>
         <p className="w-full px-5 pb-5 pt-4 text-center font-mono text-xs leading-relaxed text-cream/60 md:px-10">
           Scheduled payday · Powered by <span className="font-semibold text-pine-soft">Fiber Network</span> ·{" "}
-          <span className="font-semibold text-pine-soft">CKB testnet</span> ·{" "}
+          <span className="font-semibold text-pine-soft">test version</span> ·{" "}
           <span className="font-semibold text-pine-soft">{ASSET}</span>
         </p>
     </footer>

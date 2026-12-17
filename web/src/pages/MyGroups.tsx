@@ -72,8 +72,8 @@ export function WalletPanel({
         </h2>
         <p className="mt-2 leading-relaxed text-pine-ink/75">
           One click. The wallet is made in this browser and stays in this
-          browser only. Test money only, topped up automatically to 10001
-          test {ASSET} once a day, no signature needed to receive. The demo
+          browser only. Test money only, refilled automatically to 10001
+          test {ASSET} once a day, no approval needed to receive. The demo
           payday needs no wallet and stays separate.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -108,8 +108,8 @@ export function WalletPanel({
           </button>
         </div>
         <p className="mt-3 text-sm text-pine-ink/65">
-          Existing wallet means JoyID Passkey, MetaMask or SubWallet on CKB
-          testnet. It gets the same automatic top-up.
+          Existing wallet means JoyID Passkey, MetaMask or SubWallet for
+          this test version. It gets the same automatic refill.
         </p>
         {error && (
           <div className="mt-3">
@@ -126,7 +126,7 @@ export function WalletPanel({
   const refillLine = !info
     ? null
     : info.topUpDue
-      ? `Automatic refill to 10001 test ${ASSET} is due. It runs when the wallet opens, no button and no signature to receive.`
+      ? `Automatic refill to 10001 test ${ASSET} is due. It runs when the wallet opens, no button and no approval needed to receive.`
       : info.balanceCents >= info.topUpTargetCents
         ? `Topped up to 10001 test ${ASSET}. Next automatic refill ${
             info.nextTopUpAt
@@ -137,7 +137,7 @@ export function WalletPanel({
             info.nextTopUpAt
               ? new Date(info.nextTopUpAt).toLocaleString()
               : "tomorrow"
-          }. No button, no signature to receive.`;
+          }. No button, no approval needed to receive.`;
 
   return (
     <div
@@ -146,7 +146,7 @@ export function WalletPanel({
       <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-pine">
         {wallet.kind === "test"
           ? "Test wallet, this browser only, test money"
-          : `${wallet.walletName ?? "Connected wallet"} on CKB testnet`}
+          : `${wallet.walletName ?? "Connected wallet"} `}
       </p>
       <h2
         className={`mt-1 font-display font-black uppercase text-pine-ink ${compact ? "text-2xl" : "text-3xl"}`}
@@ -159,21 +159,21 @@ export function WalletPanel({
         >
           {[
             ["Wallet", shortAddress(wallet.address)],
-            ["On chain", `${rusd(info.onChainCents)} ${ASSET}`],
-            ["Committed to groups", `${rusd(info.spentCents)} ${ASSET}`],
-            ["Available to fund", `${rusd(info.balanceCents)} ${ASSET}`],
+            ["In your wallet", `${rusd(info.onChainCents)} ${ASSET}`],
+            ["Already put into groups", `${rusd(info.spentCents)} ${ASSET}`],
+            ["Ready to use", `${rusd(info.balanceCents)} ${ASSET}`],
             [
               "My groups",
               shownGroups === undefined ? "Loading..." : String(shownGroups),
             ],
             [
-              "Held for you",
+              "Waiting for you to collect",
               shownHeld === undefined
                 ? "Loading..."
                 : `${shownHeld} (${rusd(shownHeldCents)} ${ASSET})`,
             ],
             [
-              "Next refill",
+              "Next automatic refill",
               info.topUpDue
                 ? "Due now, automatic"
                 : info.nextTopUpAt
@@ -197,7 +197,7 @@ export function WalletPanel({
       )}
       {!compact && (
         <p className="mt-2 leading-relaxed text-pine-ink/75">
-          Wallet {ASSET} balance on chain, read live from your wallet cells,
+          Wallet {ASSET} balance in your wallet, read live from your wallet,
           minus {ASSET} already committed to your groups. Test money only,
           not RUSD and not USDC.
         </p>
@@ -235,7 +235,7 @@ export function WalletPanel({
       </div>
       {info?.lastTopUpExplorerUrl && (
         <p className="mt-3 break-all text-sm">
-          Last top-up proof:{" "}
+          Last refill record:{" "}
           <a
             className="font-bold text-pine underline"
             href={info.lastTopUpExplorerUrl}
@@ -289,7 +289,7 @@ export default function MyGroups() {
       await api.collectSlip(slip.groupId, slip.id, wallet.address, wallet.signMessage);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "That held share could not be collected yet.");
+      setError(e instanceof Error ? e.message : "That money waiting could not be collected yet.");
     } finally {
       setBusyId(null);
     }
@@ -333,13 +333,13 @@ export default function MyGroups() {
         {held.length > 0 && (
           <section className="mt-4 border-2 border-pine-ink bg-pine p-4 text-cream shadow-[6px_6px_0_#02120b]">
             <h2 className="text-sm font-extrabold uppercase tracking-[0.14em]">
-              Held for you: {held.length} to collect
+              Waiting for you to collect: {held.length} to collect
             </h2>
             <ul className="mt-3 space-y-2">
               {held.map((slip) => (
                 <li key={slip.id} className="flex flex-wrap items-center justify-between gap-3 border border-cream/40 bg-pine-ink/30 px-3 py-2">
                   <span className="text-sm">
-                    <strong>{slip.personName}</strong> · payday {slip.periodIndex} ·{" "}
+                    <strong>{slip.personName}</strong> · payday #{slip.periodIndex} ·{" "}
                     <span className="font-mono font-bold">{rusd(slip.amountCents)} {ASSET}</span>
                   </span>
                   <button
@@ -347,7 +347,7 @@ export default function MyGroups() {
                     disabled={busyId === slip.id}
                     className="press bg-cream px-3 py-1.5 text-sm font-black text-pine-ink disabled:opacity-50"
                   >
-                    {busyId === slip.id ? "Collecting..." : "Collect on chain"}
+                    {busyId === slip.id ? "Collecting..." : "Collect now"}
                   </button>
                 </li>
               ))}
@@ -390,7 +390,7 @@ export default function MyGroups() {
           <div className="mt-4 border-2 border-dashed border-pine-ink bg-white p-6 text-center">
             <p className="font-display text-2xl font-black uppercase text-pine-ink">No groups yet</p>
             <p className="mx-auto mt-1 max-w-md text-pine-ink/70">
-              Your wallet is topped up automatically. Create a group, fund it, then watch the countdown here.
+              Your wallet is refilled automatically. Create a group, put money in, then watch the countdown here.
             </p>
           </div>
         )}
@@ -423,14 +423,14 @@ export default function MyGroups() {
                 <span className="font-mono font-black">{rusd(group.balanceCents)} {ASSET}</span>
               </div>
               <div className="text-sm">
-                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Covers</span>
+                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Money left for</span>
                 <span className={`font-mono font-black ${group.runwayPaydays < 3 && group.status === "open" ? "text-red-700" : ""}`}>
                   {group.runwayPaydays} paydays
                 </span>
               </div>
               <div className="text-sm">
-                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Auto-run</span>
-                <span className="font-bold">{group.autoRun ? "On" : "Off"}{group.owedPeriods > 0 ? ` · ${group.owedPeriods} owed` : ""}</span>
+                <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">Auto-pay</span>
+                <span className="font-bold">{group.autoRun ? "On" : "Off"}{group.owedPeriods > 0 ? ` · ${group.owedPeriods} waiting` : ""}</span>
               </div>
               <button
                 onClick={() => go(`/group/${group.id}`)}

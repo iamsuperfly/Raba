@@ -59,10 +59,10 @@ function bootstrapStatus(): BootstrapStatus {
   if (hostedBootstrap) {
     return {
       state: "starting",
-      detail: "Hosted demo is starting. Nodes and channel are not ready yet.",
+      detail: "Demo is starting. Payments are not ready yet.",
     };
   }
-  return { state: "local", detail: "Local run, no hosted bootstrap." };
+  return { state: "local", detail: "Running on this computer." };
 }
 
 const staticDir = process.env.RABA_STATIC_DIR?.trim() || undefined;
@@ -74,16 +74,16 @@ const treasury =
     : CkbTreasury.fromEnv();
 console.log(
   process.env.RABA_TREASURY === "fake"
-    ? "Raba is using the fake treasury for a local run. Auto top-up balances are local only."
+    ? "Raba is using the fake treasury for a local run. Auto refill balances are local only."
     : treasury
-      ? "Raba test TUSD auto top-up and wallet payouts are live on CKB testnet."
-      : "Raba test TUSD auto top-up is not configured on this service.",
+      ? "Raba test TUSD auto refill and wallet payouts are live ."
+      : "Raba test money refill is not ready.",
 );
 const supabaseStore = await supabaseStoreFromEnv();
 const store = supabaseStore ?? new SqliteStore(dataDir);
 console.log(
   supabaseStore
-    ? "Raba state is persistent in Supabase. Groups, payslips, top-up records and the spent ledger survive redeploys."
+    ? "Groups, receipts and refill records are saved and survive redeploys."
     : "Raba state is local SQLite. Set RABA_SUPABASE_URL and RABA_SUPABASE_SERVICE_ROLE_KEY for persistent hosted state.",
 );
 const service = new RabaService({ rail, store, treasury });
@@ -109,9 +109,9 @@ server.listen(port, () => {
 // them, so the 5 second demo payday lands on time and missed
 // periods catch up oldest first. Manual Run payday stays available
 // for anyone and earns that runner the tip.
-// RABA_AUTO_RUN_INTERVAL_MS overrides the second for local checks;
+// RABA_AUTO_PAY_INTERVAL_MS overrides the second for local checks;
 // 0 turns the checker off.
-const autoIntervalMs = Number(process.env.RABA_AUTO_RUN_INTERVAL_MS ?? 1_000);
+const autoIntervalMs = Number(process.env.RABA_AUTO_PAY_INTERVAL_MS ?? process.env.RABA_AUTO_RUN_INTERVAL_MS ?? 1_000);
 if (autoIntervalMs > 0) {
   let autoRunning = false;
   const tick = async () => {
@@ -130,12 +130,12 @@ if (autoIntervalMs > 0) {
       await service.flushPersistence();
       for (const result of results) {
         console.log(
-          `Auto-run payday: group ${result.view.group.name}, period ${result.run.period + 1}, ${result.run.paidCount} paid, ${result.run.heldCount} held.`,
+          `Auto-pay payday: group ${result.view.group.name}, period ${result.run.period + 1}, ${result.run.paidCount} paid, ${result.run.heldCount} held.`,
         );
       }
     } catch (error) {
       console.log(
-        `Auto-run check failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        `Auto-pay check failed: ${error instanceof Error ? error.message : "unknown error"}`,
       );
     } finally {
       autoRunning = false;

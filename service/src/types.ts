@@ -7,9 +7,9 @@ export const MAX_PEOPLE = 100;
 export const MIN_PERIOD_SECONDS = 60;
 export const MAX_PERIOD_SECONDS = 366 * 24 * 60 * 60;
 export const MAX_RUNNER_TIP_BASE_UNITS = 10n * BASE_UNITS_PER_RUSD;
-// Test wallets and connected wallets are topped up automatically to
+// Test wallets and connected wallets are refilled automatically to
 // this available balance, at most once every 24 hours. There is no
-// button and no signature to receive test money.
+// button and no approval needed to receive test money.
 export const TEST_DOLLAR_TOPUP_TARGET_BASE_UNITS = 10001n * BASE_UNITS_PER_RUSD;
 export const TEST_DOLLAR_TOPUP_WINDOW_MS = 24 * 60 * 60 * 1000;
 // The hosted demo group pays every 5 seconds. User groups keep the
@@ -18,13 +18,13 @@ export const DEMO_PERIOD_SECONDS = 5;
 export const DEMO_GROUP_NAME = "Demo crew";
 // Demo history kept in full. Older demo payslips are totalled into
 // aggregate ledger entries so proof totals still add up exactly,
-// while stored state stays bounded at a 5 second period.
+// while stored state stays bounded at a 5 second payday.
 export const DEMO_KEPT_PAYSLIPS = 50;
 export const DEMO_KEPT_RUNS = 10;
-// Runner identity for automatic runs. Plain label, not a wallet address:
-// the tip on an automatic run goes to the Raba service runner and is
+// Runner identity for auto-pays. Plain label, not a wallet address:
+// the tip on an auto-pay goes to the Raba auto-pay and is
 // recorded as paid to the service, never held for a visitor to collect.
-export const SERVICE_RUNNER = "Raba service runner";
+export const SERVICE_RUNNER = "Raba auto-pay";
 
 export interface Person {
   id: string;
@@ -47,7 +47,7 @@ export interface Group {
   runnerTipBaseUnits: bigint;
   balanceBaseUnits: bigint;
   // Number of periods already taken by a run. This counter advances before
-  // any payment in a run is attempted, so the same period cannot run twice.
+  // any payment in a run is attempted, so the same payday cannot run twice.
   processedPeriods: number;
   closed: boolean;
   closedAt?: number;
@@ -56,7 +56,7 @@ export interface Group {
   createdAt: number;
   walletOwned?: boolean;
   // Automatic payday. Undefined means on, so groups created before
-  // auto-run existed also run themselves. Employer can pause it.
+  // auto-pay existed also run themselves. Employer can pause it.
   autoRun?: boolean;
 }
 
@@ -69,7 +69,7 @@ export interface Payslip {
   kind: "person" | "tip";
   personId?: string;
   personName: string;
-  // Identity allowed to collect a held share: a node pubkey, a CKB address,
+  // Identity allowed to collect a money waiting: a node pubkey, a CKB address,
   // or for a held tip, the runner address string.
   claimableBy: string[];
   amountBaseUnits: bigint;
@@ -92,7 +92,7 @@ export interface RunRecord {
   heldCount: number;
   tipBaseUnits: bigint;
   tipStatus: "paid" | "held" | "none";
-  // True when the service auto-runner ran this payday. Manual runs by
+  // True when the service auto-pay ran this payday. Manual runs by
   // anyone stay possible and earn the tip for that runner.
   auto?: boolean;
   timestamp: number;
@@ -130,12 +130,12 @@ export interface WalletTopUp {
 
 export interface WalletAccount {
   address: string;
-  // Legacy mirrored credit from before on-chain balance reads. New code
-  // derives available funding from the live on-chain TUSD balance minus
-  // spentBaseUnits, so a redeploy cannot erase a top-up that is on chain.
+  // Legacy mirrored credit from before in your wallet balance reads. New code
+  // derives available funding from the live in your wallet TUSD balance minus
+  // spentBaseUnits, so a redeploy cannot erase a refill that is in your wallet.
   balanceBaseUnits: bigint;
   // Test TUSD already committed to own groups. The coins stay in the
-  // wallet in this test build, so this ledger stops the same on-chain
+  // wallet in this test build, so this ledger stops the same in your wallet
   // balance being counted twice. Stated plainly in the app and docs.
   spentBaseUnits?: bigint;
   totalToppedUpBaseUnits: bigint;
@@ -159,6 +159,37 @@ export interface State {
 
 export function emptyState(): State {
   return { groups: [], payslips: [], runs: [], ledger: [], wallets: [], usedSignatures: [] };
+}
+
+// Old stored records used the earlier auto-pay label and wording.
+// Rename them on load so receipts and payment history read plainly
+// after the rename, with no change to amounts or payment records.
+export function normalizeStateLabels(state: State): State {
+  const oldLabel = "Raba service runner";
+  const clean = (value: string): string =>
+    value
+      .replaceAll(oldLabel, SERVICE_RUNNER)
+      .replaceAll("service runner", "auto-pay")
+      .replaceAll("Runner tip", "Payday tip")
+      .replaceAll("runner tip", "payday tip")
+      .replaceAll("held for the runner to collect", "waiting to collect")
+      .replaceAll("held for", "waiting for")
+      .replaceAll("Money left withdrawn by the employer.", "Spare money taken out by the group owner.")
+      .replaceAll("Group funded.", "Money added to the group.");
+  for (const slip of state.payslips ?? []) {
+    slip.personName = clean(slip.personName);
+    slip.runner = clean(slip.runner);
+    slip.claimableBy = (slip.claimableBy ?? []).map(clean);
+    if (slip.failureReason) slip.failureReason = clean(slip.failureReason);
+  }
+  for (const run of state.runs ?? []) run.runner = clean(run.runner);
+  for (const entry of state.ledger ?? []) {
+    entry.counterparty = clean(entry.counterparty);
+    entry.note = clean(entry.note);
+  }
+  state.wallets ??= [];
+  state.usedSignatures ??= [];
+  return state;
 }
 
 export class DomainError extends Error {
