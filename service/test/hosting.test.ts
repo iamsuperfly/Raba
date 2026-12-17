@@ -115,7 +115,12 @@ test("node config keeps RPC and P2P on localhost and whitelists the demo asset",
   assert.match(config, /listening_addr: "127\.0\.0\.1:8227"/);
   assert.match(config, /name: Test Dollar/);
   assert.ok(config.includes(`args: "^${args}$"`));
-  assert.match(config, /auto_accept_amount: 100000000000000/);
+  assert.match(config, /auto_accept_amount: 1000000000000/);
+  assert.equal(
+    host.DEMO.channelFundingBaseUnits,
+    1000000000000n,
+    "auto_accept_amount must match the channel funding or the receiver never accepts it",
+  );
   assert.doesNotMatch(config, /0\.0\.0\.0/);
 
   // cWBTC stays available as the fallback asset config.

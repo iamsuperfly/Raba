@@ -237,8 +237,11 @@ export function ckbTestnetAddress(lockScript) {
 //   has direct internet, so no local forwarder is needed here.
 // - The demo asset (TUSD by default, cWBTC as fallback) is added to
 //   the UDT whitelist beside RUSD, with its cell dep.
-//   auto_accept_amount covers the 10,000 unit demo channel so
-//   the receiver node accepts it on its own.
+//   auto_accept_amount matches the 10,000 unit demo channel
+//   (1000000000000 base units) so the receiver node accepts it on
+//   its own. It must move with DEMO.channelFundingBaseUnits: left
+//   at the old 1,000,000 unit channel value, the receiver never
+//   auto-accepts the smaller channel and it stays pending.
 export function renderNodeConfig({ name, rpcPort, p2pPort, ckbRpcUrl, asset }) {
   const demoAssetEntry = asset ?? {
     name: CWBTC.symbol,
@@ -317,7 +320,7 @@ ckb:
               tx_hash: "${demoAssetEntry.cellDepTxHash}"
               index: "0x0"
             dep_type: code
-      auto_accept_amount: 100000000000000
+      auto_accept_amount: 1000000000000
 
 services:
   - fiber
