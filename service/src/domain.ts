@@ -1168,6 +1168,17 @@ export class RabaService {
       // dies mid run every unpaid share is already held for its owner
       // instead of looking like money left.
       group.processedPeriods = period + 1;
+      if (this.isDemoGroup(group) && !group.closed) {
+        // The next demo countdown starts from this press, not from
+        // whenever slow payments finish. Resetting only at the end
+        // left the page showing Due now with paid receipts while
+        // the tip was still settling. Stale periods are skipped,
+        // so a second press is refused and one payday is due at a time.
+        group.firstPaydayAt =
+          this.clock() +
+          group.periodSeconds * 1000 -
+          group.processedPeriods * group.periodSeconds * 1000;
+      }
       const payslips: Payslip[] = group.people.map((person) => ({
         id: randomUUID(),
         groupId: group.id,
@@ -1329,14 +1340,6 @@ export class RabaService {
       };
       this.state.runs.push(run);
       if (this.isDemoGroup(group) && !group.closed) {
-        // The next demo countdown starts from this run, a full
-        // period away. However long the demo sat due, stale periods
-        // are skipped, so a second press is refused and only one
-        // payday can ever be due at a time.
-        group.firstPaydayAt =
-          this.clock() +
-          group.periodSeconds * 1000 -
-          group.processedPeriods * group.periodSeconds * 1000;
         this.pruneDemoHistory(group);
       }
       this.save();

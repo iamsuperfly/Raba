@@ -230,3 +230,30 @@ test("oldest held time is exposed so mid-payday held is not stale", async () => 
   assert.ok(view.totalHeldBaseUnits >= 350_000_000n);
   assert.equal(view.oldestHeldAt, T0 + 120_000);
 });
+
+test("demo countdown restarts at the press, not when slow payments finish", async () => {
+  let now = T0;
+  const rail = new FakeRail();
+  rail.delayMs = 30;
+  const service = new RabaService({
+    rail,
+    store: new MemoryStore(),
+    clock: () => now,
+    treasury: new FakeTreasury(),
+  });
+  const id = await seedDemo(service);
+  now += 120_000;
+  const pressAt = now;
+  const running = service.runPayday(id, "ckt1runnerwallet");
+  // Mid run, payments still settling: the page must already show
+  // the next countdown, never Due now beside paid receipts.
+  await new Promise((r) => setTimeout(r, 10));
+  const mid = service.getGroup(id);
+  assert.equal(mid.unpaidStartedPeriods, 0);
+  assert.equal(mid.nextPaydayAt, pressAt + 120_000);
+  const result = await running;
+  assert.equal(result.run.paidCount, 4);
+  const after = service.getGroup(id);
+  assert.equal(after.unpaidStartedPeriods, 0);
+  assert.equal(after.nextPaydayAt, pressAt + 120_000);
+});

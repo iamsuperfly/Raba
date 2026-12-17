@@ -42,6 +42,7 @@ export interface Group {
   runwayPaydays: number;
   autoRun: boolean;
   owedPeriods: number;
+  processedPeriods: number;
   scheduleLocked: boolean;
   scheduleLockReason: string | null;
   createdAt: string;
@@ -63,6 +64,7 @@ export interface Payslip {
   paymentHash: string | null;
   explorerUrl: string | null;
   runnerAddress: string | null;
+  settling?: boolean;
 }
 
 export interface LedgerEntry {
@@ -455,6 +457,7 @@ function mapGroup(g: ServiceGroup, payslips: ServicePayslip[] = []): Group {
     runwayPaydays: Number(BigInt(g.freeRunwayPeriods ?? g.runwayPeriods)),
     autoRun: g.autoRun !== false,
     owedPeriods: g.owedPeriods ?? g.unpaidStartedPeriods,
+    processedPeriods: g.processedPeriods,
     scheduleLocked,
     scheduleLockReason: !scheduleLocked
       ? null
@@ -504,6 +507,7 @@ function mapPayslip(slip: ServicePayslip, group?: ServiceGroup): Payslip {
     paymentHash: slip.paymentHash,
     explorerUrl: null,
     runnerAddress: slip.runner === "Raba service runner" ? "Raba auto-pay" : slip.runner,
+    settling: Boolean(slip.failureReason?.startsWith("Payday started.")),
   };
 }
 
@@ -1478,6 +1482,7 @@ function seedDemo(): DemoGroup[] {
     runwayPaydays: 0,
     autoRun: false,
     owedPeriods: 0,
+    processedPeriods: 1,
     scheduleLocked: false,
     scheduleLockReason: null,
     createdAt: new Date(now - 10 * 60_000).toISOString(),
@@ -1525,6 +1530,7 @@ const demo = {
       runwayPaydays: 0,
       autoRun: true,
       owedPeriods: 0,
+      processedPeriods: 0,
       scheduleLocked: false,
       scheduleLockReason: null,
       createdAt: new Date().toISOString(),
@@ -1638,6 +1644,7 @@ const demo = {
         nextPaydayAt: g.nextPaydayAt,
       };
     g.periodIndex += 1;
+    g.processedPeriods = g.periodIndex;
     const at = new Date().toISOString();
     const runner = runnerAddress || "someone else";
     const slips: Payslip[] = [];

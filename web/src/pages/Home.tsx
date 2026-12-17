@@ -3,6 +3,7 @@ import { api, type Group, type Payslip } from "../api";
 import { Countdown, GhostButton, Notice, PayslipCard, Stamp, go, orderPayslips } from "../components/ui";
 import { ASSET, periodLabel, rusd, shortAddress } from "../lib";
 import { useWallet } from "../wallet";
+import { refreshWithin, runPaydayAndWait } from "../runPayday";
 
 export default function Home() {
   const wallet = useWallet();
@@ -59,7 +60,10 @@ export default function Home() {
     setRunning(true);
     setMessage(null);
     try {
-      const result = await api.runPayday(group.id, wallet.address ?? "");
+      const result = await runPaydayAndWait(group, wallet.address ?? "", (detail) => {
+        setGroup(detail.group);
+        setPayslips(detail.payslips);
+      });
       if (!result.ok) {
         setMessage({ kind: "plain", text: result.reason ?? "Payday could not be paid." });
       } else {
@@ -71,9 +75,10 @@ export default function Home() {
           text: `Payday done. ${paid} ${paid === 1 ? "person was" : "people were"} paid${held ? `, ${held} ${held === 1 ? "person has money" : "people have money"} waiting to collect` : ""}. Payday tip: ${rusd(result.tipCents)} ${ASSET}. Pressing again will not pay anyone twice.`,
         });
       }
-      await load();
+      await refreshWithin(load);
     } catch (e) {
       setMessage({ kind: "plain", text: e instanceof Error ? e.message : "Payday could not be paid." });
+      await refreshWithin(load);
     } finally {
       setRunning(false);
     }

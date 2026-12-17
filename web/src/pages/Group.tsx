@@ -5,6 +5,7 @@ import {
 } from "../components/ui";
 import { ASSET, dateTime, parseRUSD, periodLabel, rusd, shortAddress } from "../lib";
 import { useWallet } from "../wallet";
+import { refreshWithin, runPaydayAndWait } from "../runPayday";
 
 export default function GroupPage({ id }: { id: string }) {
   const wallet = useWallet();
@@ -50,9 +51,10 @@ export default function GroupPage({ id }: { id: string }) {
     try {
       const text = await fn();
       setMessage({ kind: "good", text });
-      await load();
+      await refreshWithin(load);
     } catch (e) {
       setMessage({ kind: "plain", text: e instanceof Error ? e.message : "That did not work." });
+      await refreshWithin(load);
     } finally {
       setBusy(false);
     }
@@ -78,7 +80,10 @@ export default function GroupPage({ id }: { id: string }) {
 
   const run = () =>
     act(async () => {
-      const r = await api.runPayday(group.id, actor);
+      const r = await runPaydayAndWait(group, actor, (detail) => {
+        setGroup(detail.group);
+        setPayslips(detail.payslips);
+      });
       if (!r.ok) throw new Error(r.reason ?? "Payday could not be paid.");
       setJustRan(true);
       const paid = r.payslips.filter((s) => s.status === "paid").length;
