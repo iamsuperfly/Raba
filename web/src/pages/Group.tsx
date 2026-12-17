@@ -72,7 +72,7 @@ export default function GroupPage({ id }: { id: string }) {
   // the demo, it waits there until someone presses Run payday.
   const due = group.owedPeriods > 0 && group.status === "open";
   const isDemo = group.name === "Demo crew";
-  const warmingUp = isDemo && !demoReady;
+  const gettingReady = isDemo && !demoReady;
   const mySlips = wallet.address ? payslips.filter((s) => s.address === wallet.address) : [];
   const shownSlips = slipTab === "mine" ? mySlips : payslips;
 
@@ -89,7 +89,7 @@ export default function GroupPage({ id }: { id: string }) {
   return (
     <main>
       <section className="mx-auto max-w-[1240px] px-3 pt-3 sm:px-4 sm:pt-4">
-        <div className="border-2 border-pine-ink bg-pine px-4 py-5 text-cream shadow-[6px_6px_0_#02120b] sm:px-7 sm:py-7 sm:shadow-[8px_8px_0_#02120b]">
+        <div className="border-2 border-pine-ink bg-pine px-4 py-4 text-cream shadow-[6px_6px_0_#02120b] sm:px-6 sm:py-5 sm:shadow-[8px_8px_0_#02120b]">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
@@ -99,12 +99,12 @@ export default function GroupPage({ id }: { id: string }) {
                   {shortAddress(group.employerAddress)}
                 </span>
               </p>
-              <h1 className="mt-1.5 font-display text-4xl font-black uppercase leading-none tracking-tight sm:mt-2 sm:text-6xl">{group.name}</h1>
+              <h1 className="mt-1 font-display text-3xl font-black uppercase leading-none tracking-tight sm:text-4xl">{group.name}</h1>
             </div>
             <Stamp tone="cream">{group.status === "open" ? "Open" : "Closed"}</Stamp>
           </div>
 
-          <div className="mt-5 grid gap-5 sm:mt-8 sm:gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-end">
+          <div className="mt-4 grid gap-4 sm:mt-5 lg:grid-cols-[1.2fr_1fr] lg:items-end">
             <div>
               <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-cream/70">
                 {group.status === "closed" ? "Payday no longer runs" : due && group.autoRun ? "Paying now, next payday in" : due ? "Payday is due. It waits for you" : "Next payday in"}
@@ -112,7 +112,7 @@ export default function GroupPage({ id }: { id: string }) {
               {group.status === "open" ? (
                 <Countdown targetIso={group.nextPaydayAt} periodSeconds={group.periodSeconds} big waiting={due && !group.autoRun} />
               ) : (
-                <p className="font-display text-5xl font-black uppercase">Closed</p>
+                <p className="font-display text-4xl font-black uppercase">Closed</p>
               )}
               <p className="mt-2 text-sm text-cream/75">
                 {group.status === "open" && !due && <>Next payday: {new Date(group.nextPaydayAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}. </>}
@@ -135,16 +135,16 @@ export default function GroupPage({ id }: { id: string }) {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
               <button
                 onClick={run}
-                disabled={busy || group.status === "closed" || !due || warmingUp}
+                disabled={busy || group.status === "closed" || !due || gettingReady}
                 className="press rounded-none bg-cream px-8 py-3.5 text-base font-black text-pine shadow-[4px_4px_0_#02120b] hover:bg-cream-3 disabled:opacity-50"
               >
-                {busy ? "Working..." : warmingUp ? "Demo warming up" : due ? "Run payday" : "Not due yet"}
+                {busy ? "Working..." : gettingReady ? "Demo getting ready" : due ? "Run payday" : "Not due yet"}
               </button>
               <p className="max-w-[240px] text-sm leading-snug text-cream/75">
                 {group.autoRun
                   ? `Auto-pay pays itself, tip ${rusd(group.runnerTipCents)} ${ASSET} to the Raba auto-pay. Pressing Run payday earns you the tip.`
-                  : warmingUp
-                    ? "The demo is warming up after a restart. Nothing is paid or held until it is ready."
+                  : gettingReady
+                    ? "Demo getting ready. Wait a few minutes. Nothing is paid or held until it is ready."
                     : isDemo
                     ? `Auto-pay off for the demo, try it yourself. Press Run payday when due and earn the ${rusd(group.runnerTipCents)} ${ASSET} tip.`
                     : `Auto-pay off. Payday tip ${rusd(group.runnerTipCents)} ${ASSET} goes to whoever presses Run payday.`}
@@ -548,7 +548,7 @@ export default function GroupPage({ id }: { id: string }) {
           </div>
           {slipTab === "mine" && !wallet.address && (
             <p className="mt-4 text-[15px] text-pine-ink/70">
-              Connect your wallet and your payslips will show here. Every receipt is public under
+              Connect your wallet and your receipts will show here. Every receipt is public under
               the other tab either way.
             </p>
           )}

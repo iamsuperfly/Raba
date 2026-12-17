@@ -41,8 +41,8 @@ export default function App() {
         {groupMatch && <GroupPage key={groupMatch[1]} id={decodeURIComponent(groupMatch[1])} />}
         {proofMatch && <ProofPage key={proofMatch[1]} id={decodeURIComponent(proofMatch[1])} />}
         {route !== "/" && route !== "/create" && route !== "/my-groups" && route !== "/docs" && !groupMatch && !proofMatch && (
-          <main className="mx-auto max-w-3xl px-4 py-24 text-center">
-            <h1 className="font-display text-5xl font-black text-pine-ink">Nothing here.</h1>
+          <main className="mx-auto max-w-3xl px-4 py-16 text-center">
+            <h1 className="font-display text-3xl font-black uppercase text-pine-ink">Page not found</h1>
             <p className="mt-3 text-pine-ink/70">That page does not exist. The live group is on the home page.</p>
             <button
               onClick={() => (window.location.hash = "/")}

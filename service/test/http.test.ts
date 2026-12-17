@@ -142,7 +142,7 @@ test("HTTP validation and employer checks return plain errors", async () => {
   });
 });
 
-test("demo run is refused while warming up, own group is not gated", async () => {
+test("demo run is refused while getting ready, own group is not gated", async () => {
   await withServer(
     async (base) => {
       const demo = await call(base, "POST", "/groups", {
@@ -162,7 +162,7 @@ test("demo run is refused while warming up, own group is not gated", async () =>
         runner: "someone else",
       });
       assert.equal(refused.status, 409);
-      assert.match(refused.json.error, /demo is warming up/);
+      assert.match(refused.json.error, /Demo getting ready/);
       const after = await call(base, "GET", `/groups/${demoId}`);
       assert.equal(after.json.group.processedPeriods, 0);
       assert.equal(after.json.group.totalHeldRUSD, "0");

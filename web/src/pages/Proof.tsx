@@ -89,14 +89,13 @@ export default function ProofPage({ id }: { id: string }) {
 
   return (
     <main className="ledger-bg">
-      <div className="mx-auto max-w-[1240px] px-4 py-12 lg:py-8">
+      <div className="mx-auto max-w-[1240px] px-3 py-4 sm:px-4 sm:py-5">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="max-w-3xl">
-            <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">Receipts</p>
-            <h1 className="mt-3 font-display text-5xl font-black uppercase tracking-tight text-pine-ink">
-              Do not trust it. <span className="italic text-pine">Check it.</span>
+            <h1 className="font-display text-[28px] font-black uppercase leading-none tracking-tight text-pine-ink sm:text-4xl">
+              Check the <span className="text-pine">payments</span>
             </h1>
-            <p className="mt-4 text-lg leading-relaxed text-pine-ink/75">
+            <p className="mt-2 text-[15px] leading-snug text-pine-ink/75">
               We check the payment records for{" "}
               <button className="font-bold text-pine underline decoration-pine/40 underline-offset-4" onClick={() => go(`/group/${group.id}`)}>
                 {group.name}
@@ -126,16 +125,16 @@ export default function ProofPage({ id }: { id: string }) {
           </div>
         )}
 
-        <section className="stagger mt-10 grid gap-4 md:grid-cols-2" aria-label="Checks">
+        <section className="stagger mt-5 grid gap-3 md:grid-cols-2" aria-label="Checks">
           {proof.checks.map((c) => (
             <article
               key={c.id}
-              className={`card-lift rounded-none border p-6 ${
+              className={`card-lift rounded-none border p-4 ${
                 c.passed ? "border-pine-ink bg-cream-3" : "border-pine bg-pine-mist"
               }`}
             >
               <div className="flex items-start justify-between gap-3">
-                <h2 className="font-display text-2xl font-black uppercase leading-tight text-pine-ink">{c.label}</h2>
+                <h2 className="font-display text-xl font-black uppercase leading-tight text-pine-ink">{c.label}</h2>
                 <Stamp>{c.passed ? "Pass" : "Fail"}</Stamp>
               </div>
               <p className="mt-2 leading-relaxed text-pine-ink/75">{c.detail}</p>
@@ -143,8 +142,8 @@ export default function ProofPage({ id }: { id: string }) {
           ))}
         </section>
 
-        <section className="dark-ledger mt-10 rounded-none bg-pine p-6 text-cream sm:p-8" aria-label="Where every amount went">
-          <h2 className="font-display text-3xl font-black uppercase">Where every amount went</h2>
+        <section className="dark-ledger mt-5 rounded-none bg-pine p-4 text-cream sm:p-5" aria-label="Where every amount went">
+          <h2 className="font-display text-2xl font-black uppercase">Where every amount went</h2>
           <p className="mt-2 max-w-2xl text-cream/80">
             Money put in (after taking out {rusd(t.withdrawnCents)} {ASSET}) must match money paid out, money waiting to collect, payday tips, money left for future paydays, and money set aside for the next payday.
           </p>
@@ -167,8 +166,8 @@ export default function ProofPage({ id }: { id: string }) {
           </div>
         </section>
 
-        <section className="mt-12" aria-labelledby="runners-h">
-          <h2 id="runners-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink">
+        <section className="mt-6" aria-labelledby="runners-h">
+          <h2 id="runners-h" className="font-display text-2xl font-black uppercase tracking-tight text-pine-ink">
             Who pressed Run payday
           </h2>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-pine-ink/70">
@@ -197,9 +196,9 @@ export default function ProofPage({ id }: { id: string }) {
           )}
         </section>
 
-        <section className="mt-12" aria-labelledby="ledger-h">
+        <section className="mt-6" aria-labelledby="ledger-h">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 id="ledger-h" className="font-display text-3xl font-black uppercase tracking-tight text-pine-ink">
+            <h2 id="ledger-h" className="font-display text-2xl font-black uppercase tracking-tight text-pine-ink">
               Every payment
             </h2>
             <GhostButton onClick={downloadCsv}>Download payment list</GhostButton>

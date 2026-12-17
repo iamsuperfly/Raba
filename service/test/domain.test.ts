@@ -607,3 +607,21 @@ test("auto-pay with insufficient balance holds shares owed, no auto debit", asyn
   assert.ok((results[0]?.view.totalHeldBaseUnits ?? 0n) > 0n);
   assert.equal(ctx.service.heldFor("Raba auto-pay").length, 1);
 });
+
+test("proof rebuilds a run record lost in a deploy switch from receipts", async () => {
+  const ctx = setup();
+  const id = await fundedGroup(ctx, 20n * RUSD);
+  ctx.rail.failFor.add("ckt1runner");
+  await ctx.service.runPayday(id, RUNNER);
+  // Simulate the other deploy instance saving older whole state:
+  // receipts survive, run record and tip waiting line are lost.
+  const state = (ctx.service as unknown as { state: { runs: unknown[]; ledger: { kind: string }[] } }).state;
+  state.runs = [];
+  state.ledger = state.ledger.filter((entry) => entry.kind !== "tip_held");
+  const proof = ctx.service.proof(id);
+  assert.equal(proof.runs.length, 1);
+  assert.equal(proof.runs[0]?.paidCount, 2);
+  assert.equal(proof.runs[0]?.tipStatus, "held");
+  assert.ok(proof.ledger.some((entry) => entry.kind === "tip_held"));
+  assert.equal(proof.totals.tipsHeldBaseUnits, RUSD / 2n);
+});

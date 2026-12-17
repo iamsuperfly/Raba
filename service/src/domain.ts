@@ -1482,6 +1482,47 @@ export class RabaService {
         .filter((entry) => kinds.includes(entry.kind))
         .reduce((total, entry) => total + entry.amountBaseUnits, 0n);
     const slips = this.payslips(groupId);
+    // A payday that ran while a deploy was switching instances can
+    // lose its run record and tip ledger line to the other instance
+    // saving older whole state, while its receipts survive. The
+    // receipts are the record: rebuild the missing run and waiting
+    // lines from them for this view, so Check the payments does not
+    // say Does not match for a payday that paid correctly.
+    for (const slip of slips) {
+      if (slip.status !== "held") continue;
+      if (ledger.some((entry) => entry.payslipId === slip.id)) continue;
+      ledger.push({
+        id: `proof-waiting:${slip.id}`,
+        groupId,
+        kind: slip.kind === "tip" ? "tip_held" : "payment_held",
+        amountBaseUnits: slip.amountBaseUnits,
+        counterparty: slip.personName,
+        period: slip.period,
+        payslipId: slip.id,
+        timestamp: slip.timestamp,
+        note: `Payday ${slip.period + 1} money waiting to collect.`,
+      });
+    }
+    const runs = this.state.runs.filter((run) => run.groupId === groupId);
+    for (const period of [...new Set(slips.map((slip) => slip.period))]) {
+      if (runs.some((run) => run.period === period)) continue;
+      const periodSlips = slips.filter((slip) => slip.period === period);
+      const people = periodSlips.filter((slip) => slip.kind === "person");
+      const tip = periodSlips.find((slip) => slip.kind === "tip");
+      runs.push({
+        id: `proof-run:${groupId}:${period}`,
+        groupId,
+        period,
+        runner: periodSlips[0]?.runner ?? "someone else",
+        paidCount: people.filter((slip) => slip.status !== "held").length,
+        heldCount: people.filter((slip) => slip.status === "held").length,
+        tipBaseUnits: tip?.amountBaseUnits ?? 0n,
+        tipStatus: tip ? (tip.status === "held" ? "held" : "paid") : "none",
+        auto: false,
+        timestamp: Math.max(...periodSlips.map((slip) => slip.timestamp)),
+      });
+    }
+    runs.sort((a, b) => a.period - b.period);
     return {
       view: this.view(group),
       totals: {
@@ -1497,9 +1538,7 @@ export class RabaService {
           .filter((slip) => slip.status === "held" && slip.kind === "tip")
           .reduce((total, slip) => total + slip.amountBaseUnits, 0n),
       },
-      runs: this.state.runs
-        .filter((run) => run.groupId === groupId)
-        .map((run) => ({ ...run, ours: this.isOurs(group, run.runner) })),
+      runs: runs.map((run) => ({ ...run, ours: this.isOurs(group, run.runner) })),
       payslips: slips,
       ledger,
     };

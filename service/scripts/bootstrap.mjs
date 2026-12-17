@@ -245,8 +245,8 @@ async function tokenBalance(lockScript) {
       script_type: "lock",
       filter: { script: asset.typeScript },
     },
-    "asc",
-    "0x64",
+    "desc",
+    "0x3e8",
   ]);
   return udtBalanceFromCells(result.objects);
 }
@@ -259,7 +259,7 @@ async function waitForBalance(label, read, enough, timeoutMs = 180_000) {
     if (Date.now() >= deadline) {
       throw new Error(`${label} balance is still below what the demo needs.`);
     }
-    await sleep(10_000);
+    await sleep(3_000);
   }
 }
 
@@ -357,7 +357,7 @@ async function waitForNode(label, url, timeoutMs = 180_000) {
       return await rpc(url, "node_info", []);
     } catch (error) {
       lastError = error.message;
-      await sleep(3000);
+      await sleep(1000);
     }
   }
   const error = new Error(`${label} node did not answer RPC: ${lastError}`);
@@ -464,6 +464,8 @@ async function lightRecheck() {
     knownNodes.receiverPubkey,
   );
   if (plan.action !== "none") return false;
+  const peers = (await fnnRpc(payerRpc, "list_peers")).peers ?? [];
+  if (!peers.some((peer) => peer.pubkey === knownNodes.receiverPubkey)) return false;
   const channels = (await fnnRpc(payerRpc, "list_channels")).channels ?? [];
   const channelLocal = demoChannelLocalTotal(
     channels,
@@ -486,7 +488,7 @@ async function setupOnce(payerKey, { recheck = false } = {}) {
   } else {
     setStatus(
       "bootstrapping",
-      "Starting Fiber nodes. The demo channel and group are not ready yet.",
+      "Demo getting ready. Wait a few minutes.",
     );
   }
   const payerInfo = await waitForNode("Payer", payerRpc);
@@ -525,10 +527,9 @@ async function setupOnce(payerKey, { recheck = false } = {}) {
       error.downgrade = true;
       throw error;
     }
-    await sleep(2000);
+    await sleep(500);
   }
   log("Payer connected to the receiver node.");
-  await sleep(2000);
 
   // Runway first: the plan says what the demo group needs and how
   // much channel cover must exist before funding it. A healthy group
@@ -546,14 +547,16 @@ async function setupOnce(payerKey, { recheck = false } = {}) {
   if (channelLocal < plan.requiredChannelLocalBaseUnits) {
     setStatus(
       "bootstrapping",
-      `Funding the demo nodes and opening the ${asset.symbol} channel. This takes a few minutes on a cold start.`,
+      "Demo getting ready. Wait a few minutes.",
     );
-    await ensureCkb("Payer", payerAddress, payerInfo.default_funding_lock_script);
-    await ensureCkb(
-      "Receiver",
-      receiverAddress,
-      receiverInfo.default_funding_lock_script,
-    );
+    await Promise.all([
+      ensureCkb("Payer", payerAddress, payerInfo.default_funding_lock_script),
+      ensureCkb(
+        "Receiver",
+        receiverAddress,
+        receiverInfo.default_funding_lock_script,
+      ),
+    ]);
     await ensureDemoToken(payerAddress, payerInfo.default_funding_lock_script, payerKey);
 
     const found = findDemoChannel(channels, receiverInfo.pubkey, asset.typeScript);
@@ -582,7 +585,7 @@ async function setupOnce(payerKey, { recheck = false } = {}) {
         error.downgrade = true;
         throw error;
       }
-      await sleep(10_000);
+      await sleep(2_000);
     }
     log(`Demo ${asset.symbol} channel covers the group.`);
   } else {
@@ -615,7 +618,7 @@ async function setupLoop(payerKey) {
       // overfunded group is closed and reseeded, so judges never
       // find a dead demo or a six figure demo balance. Rechecking
       // every minute starved the small host for no gain.
-      await sleep(bootstrapReady ? 300_000 : 60_000);
+      await sleep(bootstrapReady ? 120_000 : 30_000);
     } catch (error) {
       failures += 1;
       const action = recheckFailureAction({

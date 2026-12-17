@@ -299,7 +299,7 @@ export function createHttpServer(
   };
   // Manual demo payday must wait for the same ready channel auto-pay
   // waits for. On a restart the saved demo is due at once while the
-  // nodes and channel are still warming up, and pressing Run payday
+  // nodes and channel are still getting ready, and pressing Run payday
   // then held every person with WAITING receipts stuck on the home
   // page (17 Dec 2026). Refuse plainly instead: nothing is paid,
   // nothing is held, the due payday stays due. Your own groups pay
@@ -310,7 +310,7 @@ export function createHttpServer(
     if (bootstrap.state === "ready" || bootstrap.state === "local") return;
     if (service.getGroup(groupId).group.name !== "Demo crew") return;
     throw new DomainError(
-      "The demo is warming up. Payday will be ready in a few minutes. Nothing has been paid or held, and this payday stays due.",
+      "Demo getting ready. Wait a few minutes, then press Run payday. Nothing has been paid or held, and this payday stays due.",
       409,
     );
   };

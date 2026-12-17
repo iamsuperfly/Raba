@@ -95,9 +95,8 @@ export default function Create() {
     <main className="ledger-bg">
       <div className="mx-auto grid max-w-[1240px] gap-6 px-4 py-5 lg:grid-cols-[1.5fr_1fr] lg:py-5">
         <div>
-          <p className="text-[12px] font-bold uppercase tracking-[0.22em] text-pine">Create a group</p>
-          <h1 className="mt-1 font-display text-3xl font-black uppercase tracking-tight text-pine-ink sm:text-4xl">
-            Who gets paid, <span className="italic text-pine">and when?</span>
+          <h1 className="font-display text-[28px] font-black uppercase leading-none tracking-tight text-pine-ink sm:text-4xl">
+            Create a <span className="text-pine">group</span>
           </h1>
           <p className="mt-2 max-w-xl text-[15px] leading-snug text-pine-ink/75">
             Name the group, add people and amounts, pick how often payday comes. Test wallet refills to 10001 {ASSET} daily.

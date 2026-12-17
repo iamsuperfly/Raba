@@ -9,11 +9,15 @@ export function WalletPanel({
   heldCount,
   heldCents,
   compact = false,
+  strip = false,
 }: {
   groupsCount?: number;
   heldCount?: number;
   heldCents?: number;
   compact?: boolean;
+  // One compact row for My Groups, so groups show early instead of
+  // sitting under a huge wallet box.
+  strip?: boolean;
 } = {}) {
   const wallet = useWallet();
   const [info, setInfo] = React.useState<WalletInfo | null>(null);
@@ -60,6 +64,23 @@ export function WalletPanel({
   React.useEffect(() => {
     void load();
   }, [load, wallet.topUpVersion]);
+
+  if (!wallet.address && strip) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-2 border-pine-ink bg-white px-4 py-3 shadow-[4px_4px_0_#02120b]">
+        <p className="text-sm font-bold text-pine-ink">
+          Get a test wallet to see your groups. One click, refilled to 10001 test {ASSET} daily.
+        </p>
+        <PrimaryButton onClick={() => void wallet.getTestWallet()} className="px-3 py-1.5 text-sm">
+          {wallet.hasTestWallet ? "Open my test wallet" : "Get test wallet"}
+        </PrimaryButton>
+        <button onClick={wallet.connect} className="press border-2 border-pine-ink bg-cream px-3 py-1.5 text-sm font-bold text-pine-ink shadow-[3px_3px_0_#02120b]">
+          Connect existing wallet
+        </button>
+        {error && <Notice kind="plain">{error}</Notice>}
+      </div>
+    );
+  }
 
   if (!wallet.address) {
     return (
@@ -138,6 +159,54 @@ export function WalletPanel({
               ? new Date(info.nextTopUpAt).toLocaleString()
               : "tomorrow"
           }. No button, no approval needed to receive.`;
+
+  if (strip) {
+    const cells: [string, string][] = info
+      ? [
+          ["Ready to use", `${rusd(info.balanceCents)} ${ASSET}`],
+          ["In your wallet", `${rusd(info.onChainCents)} ${ASSET}`],
+          ["Already put into groups", `${rusd(info.spentCents)} ${ASSET}`],
+          [
+            "Waiting to collect",
+            shownHeld === undefined ? "Loading..." : `${shownHeld} (${rusd(shownHeldCents)} ${ASSET})`,
+          ],
+          [
+            "Next refill",
+            info.topUpDue
+              ? "Due now, automatic"
+              : info.nextTopUpAt
+                ? new Date(info.nextTopUpAt).toLocaleString()
+                : "Automatic daily",
+          ],
+        ]
+      : [];
+    return (
+      <div className="border-2 border-pine-ink bg-white px-4 py-3 shadow-[4px_4px_0_#02120b]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-pine">
+              {wallet.kind === "test" ? "Test wallet, this browser only" : wallet.walletName ?? "Connected wallet"}
+            </p>
+            <p className="font-mono text-xs font-semibold text-pine-ink/60" title={wallet.address}>
+              {shortAddress(wallet.address)}
+            </p>
+          </div>
+          {cells.map(([label, value]) => (
+            <div key={label} className="text-sm">
+              <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-pine">{label}</span>
+              <span className="font-mono font-black text-pine-ink">{value}</span>
+            </div>
+          ))}
+          {!info && <p className="text-sm font-bold text-pine">Loading wallet...</p>}
+        </div>
+        {error && (
+          <div className="mt-2">
+            <Notice kind="plain">{error}</Notice>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -308,22 +377,22 @@ export default function MyGroups() {
 
   return (
     <main className="ledger-bg">
-      <div className="mx-auto max-w-[1240px] px-4 pb-28 pt-6 md:pb-10">
+      <div className="mx-auto max-w-[1240px] px-3 pb-28 pt-4 sm:px-4 md:pb-10">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-[13px] font-bold uppercase tracking-[0.22em] text-pine">My Groups</p>
-            <h1 className="mt-1 font-display text-4xl font-black uppercase tracking-tight text-pine-ink">
-              Your payday, <span className="italic text-pine">your wallet.</span>
+            <h1 className="font-display text-[28px] font-black uppercase leading-none tracking-tight text-pine-ink sm:text-4xl">
+              My <span className="text-pine">Groups</span>
             </h1>
+            <p className="mt-1 text-sm text-pine-ink/70">Your wallet, your groups, next payday for each one.</p>
           </div>
           <PrimaryButton onClick={() => go("/create")} className="px-5 py-2.5">
             Create group
           </PrimaryButton>
         </div>
 
-        <div className="mt-5">
+        <div className="mt-3">
           <WalletPanel
-            compact
+            strip
             groupsCount={groups.length}
             heldCount={held.length}
             heldCents={held.reduce((sum, slip) => sum + slip.amountCents, 0)}
@@ -361,8 +430,8 @@ export default function MyGroups() {
           </div>
         )}
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <h2 className="font-display text-2xl font-black uppercase text-pine-ink">
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <h2 className="font-display text-xl font-black uppercase text-pine-ink">
             Groups ({groups.length})
           </h2>
           <input
