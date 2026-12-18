@@ -175,7 +175,7 @@ const FALLBACK_BASE =
   (import.meta.env.VITE_RABA_API_FALLBACK_URL as string | undefined) ??
   // Temporary emergency tunnel for the same service, 18 Dec 2026,
   // while the fixed tunnel recovers. Remove once fixed address is back.
-  "https://ehnhm-2606-54c1-1-516--57f-46.run.pinggy-free.link";
+  "https://ypzsj-2606-54c1-1-230--501-5a.run.pinggy-free.link";
 const BASES = [...new Set([BASE, ...(FALLBACK_BASE ? [FALLBACK_BASE] : [])])];
 let workingBase = BASES[0] as string;
 
