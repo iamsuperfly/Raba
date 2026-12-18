@@ -171,12 +171,18 @@ const BASE = (import.meta.env.VITE_RABA_API_URL as string | undefined) ?? "http:
   answers, it is tried first next time. A plain refusal from Raba
   itself is never retried at the other address.
 */
-const FALLBACK_BASE =
-  (import.meta.env.VITE_RABA_API_FALLBACK_URL as string | undefined) ??
-  // Temporary emergency tunnel for the same service, 18 Dec 2026,
-  // while the fixed tunnel recovers. Remove once fixed address is back.
-  "https://ypzsj-2606-54c1-1-230--501-5a.run.pinggy-free.link";
-const BASES = [...new Set([BASE, ...(FALLBACK_BASE ? [FALLBACK_BASE] : [])])];
+// Temporary emergency tunnel for the same service, 18 Dec 2026,
+// while the fixed tunnel recovers. Remove once fixed address is back.
+// Hardcoded first so a stale dashboard env value can never poison it;
+// the env value is still tried after it.
+const EMERGENCY_BASE =
+  "https://ztcod-2606-54c1-1-9ba--2c7-12.run.pinggy-free.link";
+const FALLBACK_BASE = import.meta.env.VITE_RABA_API_FALLBACK_URL as
+  | string
+  | undefined;
+const BASES = [
+  ...new Set([BASE, EMERGENCY_BASE, ...(FALLBACK_BASE ? [FALLBACK_BASE] : [])]),
+];
 let workingBase = BASES[0] as string;
 
 let demoMode = false;
@@ -224,7 +230,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // Reads fail over fast. Writes keep the long wait because a real
     // payday run waits on Fiber payments.
     const isRead = !init?.method || init.method === "GET";
-    const timer = setTimeout(() => ctrl.abort(), isRead && !last ? 12_000 : 90_000);
+    // Fail over fast from a dead tunnel address, writes included, so a
+    // rotated emergency address never leaves the wallet loading. The
+    // last address keeps the long wait for real Fiber payments.
+    const timer = setTimeout(
+      () => ctrl.abort(),
+      last ? 90_000 : isRead ? 12_000 : 25_000,
+    );
     try {
       res = await fetch(`${base}${path}`, {
         ...init,
