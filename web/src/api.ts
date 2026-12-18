@@ -230,12 +230,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // Reads fail over fast. Writes keep the long wait because a real
     // payday run waits on Fiber payments.
     const isRead = !init?.method || init.method === "GET";
-    // Fail over fast from a dead tunnel address, writes included, so a
-    // rotated emergency address never leaves the wallet loading. The
-    // last address keeps the long wait for real Fiber payments.
+    // Reads fail over fast from a dead tunnel address. Writes keep
+    // the long wait on every address: auto refill and payday take
+    // up to a minute on chain, and aborting early would retry a
+    // write that already reached the service.
     const timer = setTimeout(
       () => ctrl.abort(),
-      last ? 90_000 : isRead ? 12_000 : 25_000,
+      isRead && !last ? 12_000 : 90_000,
     );
     try {
       res = await fetch(`${base}${path}`, {
