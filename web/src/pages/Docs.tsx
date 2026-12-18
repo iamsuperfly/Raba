@@ -11,7 +11,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
         <p>
           Raba is scheduled payday for a group. The group owner lists 1 to 100 people and what
           each person gets, then puts money in once. When the countdown lands, your group pays
-          everyone once, in order, and leaves a receipt for each person. The demo group has
+          everyone once, together, and leaves a receipt for each person. The demo group has
           auto-pay off, so you run its payday yourself.
         </p>
         <p>
