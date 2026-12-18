@@ -176,7 +176,7 @@ const BASE = (import.meta.env.VITE_RABA_API_URL as string | undefined) ?? "http:
 // Hardcoded first so a stale dashboard env value can never poison it;
 // the env value is still tried after it.
 const EMERGENCY_BASE =
-  "https://aeuko-2a04-4e41-0-4988--3805-4988.run.pinggy-free.link";
+  "https://awjlx-2a04-4e41-c-43c0--fcff-43c0.run.pinggy-free.link";
 const FALLBACK_BASE = import.meta.env.VITE_RABA_API_FALLBACK_URL as
   | string
   | undefined;
