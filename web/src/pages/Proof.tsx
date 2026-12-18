@@ -1,6 +1,6 @@
 import React from "react";
-import { api, type Group, type Proof as ProofT } from "../api";
-import { GhostButton, Notice, Stamp, go } from "../components/ui";
+import { api, type Group, type Payslip, type Proof as ProofT } from "../api";
+import { GhostButton, Notice, PayslipPeriods, Stamp, go } from "../components/ui";
 import { ASSET, dateTime, rusd, shortAddress } from "../lib";
 
 const KIND_LABEL: Record<string, string> = {
@@ -15,6 +15,7 @@ const KIND_LABEL: Record<string, string> = {
 export default function ProofPage({ id }: { id: string }) {
   const [group, setGroup] = React.useState<Group | null>(null);
   const [proof, setProof] = React.useState<ProofT | null>(null);
+  const [slips, setSlips] = React.useState<Payslip[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [checkedAt, setCheckedAt] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -24,6 +25,7 @@ export default function ProofPage({ id }: { id: string }) {
     try {
       const [detail, p] = await Promise.all([api.getGroup(id), api.proof(id)]);
       setGroup(detail.group);
+      setSlips(detail.payslips);
       setProof(p.proof);
       setCheckedAt(new Date().toISOString());
       setError(null);
@@ -125,19 +127,35 @@ export default function ProofPage({ id }: { id: string }) {
           </div>
         )}
 
-        <section className="stagger mt-5 grid gap-3 md:grid-cols-2" aria-label="Checks">
+        <section className="mt-5" aria-label="Receipts">
+          <h2 className="font-display text-2xl font-black uppercase tracking-tight text-pine-ink">
+            Receipts
+          </h2>
+          {slips.length === 0 ? (
+            <p className="mt-3 text-[15px] text-pine-ink/70">No payday has run yet. Receipts appear here the moment one does.</p>
+          ) : (
+            <PayslipPeriods
+              slips={slips}
+              peopleIds={group.people.map((person) => person.id)}
+              maxPeriods={group.name === "Demo crew" ? 5 : undefined}
+            />
+          )}
+        </section>
+
+        <h2 className="mt-8 font-display text-2xl font-black uppercase tracking-tight text-pine-ink">Checks</h2>
+        <section className="stagger mt-3 grid gap-2 md:grid-cols-2" aria-label="Checks">
           {proof.checks.map((c) => (
             <article
               key={c.id}
-              className={`card-lift rounded-none border p-4 ${
+              className={`card-lift rounded-none border p-3 ${
                 c.passed ? "border-pine-ink bg-cream-3" : "border-pine bg-pine-mist"
               }`}
             >
               <div className="flex items-start justify-between gap-3">
-                <h2 className="font-display text-xl font-black uppercase leading-tight text-pine-ink">{c.label}</h2>
+                <h3 className="font-display text-base font-black uppercase leading-tight text-pine-ink">{c.label}</h3>
                 <Stamp>{c.passed ? "Pass" : "Fail"}</Stamp>
               </div>
-              <p className="mt-2 leading-relaxed text-pine-ink/75">{c.detail}</p>
+              <p className="mt-1 text-sm leading-snug text-pine-ink/75">{c.detail}</p>
             </article>
           ))}
         </section>
