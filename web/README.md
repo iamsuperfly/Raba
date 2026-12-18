@@ -1,6 +1,6 @@
 # Raba web
 
-Scheduled payday on Fiber testnet. Live demo amounts in TUSD, Test Dollar, a self-issued test stablecoin, because the RUSD faucet is down. Not RUSD, not USDC, RUSD ready when it returns. React, Vite, TypeScript, Tailwind. Live app is static files on Vercel, no serverless functions, calling the service at https://sunny-elm-18c53061.tunnl.gg .
+Scheduled payday on Fiber testnet. Live demo amounts in TUSD, Test Dollar, a self-issued test stablecoin, because the RUSD faucet is down. Not RUSD, not USDC, RUSD ready when it returns. React, Vite, TypeScript, Tailwind. Live app is static files on Vercel, no serverless functions, calling the service at https://sunny-elm-18c53061.tunnl.gg . Browser calls use an emergency address with skip headers because the fixed tunnel redirects browser preflight checks, and a watchdog updates that emergency address when it rotates.
 
 Run it:
 
@@ -163,7 +163,8 @@ Proof: `{ groupId, verified, checks, totals, runners, ledger }`. The service sen
 runs with an `ours` flag, payslips and the full ledger, and the client works the checks out
 from that data in base units:
 
-- Paid once, in order: kept run periods are consecutive with no gaps
+- Paid once, together: everyone is paid together in one transaction,
+  receipts keep their order, kept run periods are consecutive with no gaps
   (the demo keeps its last runs in full and totals older paydays, so the
   first kept payday is not always payday 1), no person appears twice in
   one payday, and each payday's payslips match its paid and held counts.

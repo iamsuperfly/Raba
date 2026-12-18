@@ -4,9 +4,9 @@ Built by Superfly. Code: https://github.com/iamsuperfly/Raba
 Live app: https://raba-payday.vercel.app
 
 Payday that runs itself. An employer puts a group and their amounts in once,
-funds it, and payday runs automatically when it lands. Everyone is paid,
-once, in order, with a payslip to prove it. Anyone can also run a due
-payday manually.
+funds it, and payday runs automatically when it lands. Everyone is paid
+together, exactly once, with a payslip to prove it. Anyone can also run
+a due payday manually.
 
 Raba is scheduled payday on Fiber testnet (CKB testnet, Aggron). The live
 demo pays TUSD, Test Dollar, a self-issued test stablecoin deployed
@@ -185,8 +185,11 @@ periodically, about every 24 hours or after idle time, and the
 supervisor reconnects it at the same address, waiting at least
 5 minutes between retries after repeated immediate closes so fast
 retries never trigger a temporary tunnel block. On 18 Dec 2026 fast retries tripped that block once; slow
-retries are now the rule, and the fixed address is the only address
-the site carries, so no rotating fallback ever forces a rebuild. The earlier free
+retries are now the rule. Browser calls use an emergency address with
+skip headers because the fixed tunnel redirects browser preflight
+checks. A watchdog checks every 15 minutes and updates the emergency
+address when it rotates, so the demo stays reachable in every browser.
+The earlier free
 hosted service was suspended when its shared free hours ran out, so
 it is not the live route. `render.yaml` and the root `Dockerfile`
 remain an alternate deploy option only.
@@ -289,7 +292,8 @@ only as an alternate container deploy option, not the live route.
 - Payday runs automatically by default on your own group, checked every
   few seconds, tip to the Raba auto-pay. Anyone can also run a due
   payday manually and earn the tip. Employer can pause auto-pay with a
-  signature. Each person is paid exactly once per period, in order.
+  signature. Each person is paid exactly once per period, everyone
+  together in one transaction.
   Missed periods are paid oldest first. The demo never piles up more
   than one due payday, and its next countdown starts when it is run.
 - A failed share is held for that person only to collect. Everyone else is
