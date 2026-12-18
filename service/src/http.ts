@@ -207,7 +207,7 @@ async function send(
     "content-type": "application/json",
     "access-control-allow-origin": "*",
     "access-control-allow-headers":
-      "content-type, x-employer-address, x-pinggy-no-screen",
+      "content-type, x-employer-address, x-pinggy-no-screen, tunnl-skip-browser-warning",
     "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
   });
   response.end(text);

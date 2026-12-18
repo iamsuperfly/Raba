@@ -164,13 +164,23 @@ import { ASSET } from "./lib";
 
 const BASE = (import.meta.env.VITE_RABA_API_URL as string | undefined) ?? "http://127.0.0.1:8787";
 /*
-  One fixed service address. It survives machine replacement: the
+  Fixed tunnl address first. It survives machine replacement: the
   supervisor reconnects the same tunnel address, with slow retries
   after repeated immediate closes so fast retries never trip a
-  temporary tunnel block. No rotating fallback address is baked in,
-  so tunnel rotation never forces a site rebuild or repo push.
+  temporary tunnel block.
+
+  Browser calls also need the emergency Pinggy address below.
+  Tunnl free tier redirects browser requests to a warning page.
+  The skip header fixes the real request, but a browser never
+  sends that header on its CORS preflight, and tunnl redirects
+  the preflight itself, so cross origin browser calls to tunnl
+  alone fail and the app fell back to offline demo data.
+  Pinggy passes preflights through, so browser calls land there.
+  Its address rotates about hourly, watchdog updates it.
 */
-const BASES = [BASE];
+const EMERGENCY_BASE =
+  "https://jdtjm-2a04-4e41-24-2574--8c08-a574.run.pinggy-free.link";
+const BASES = [BASE, EMERGENCY_BASE];
 let workingBase = BASES[0] as string;
 
 let demoMode = false;
@@ -232,6 +242,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         signal: ctrl.signal,
         headers: {
           "Content-Type": "application/json",
+          // Tunnel browser warning page would otherwise redirect
+          // browser requests and the app would fall back to demo.
+          "tunnl-skip-browser-warning": "1",
+          "X-Pinggy-No-Screen": "1",
           ...(init?.headers ?? {}),
         },
       });
