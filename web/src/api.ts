@@ -179,7 +179,7 @@ const BASE = (import.meta.env.VITE_RABA_API_URL as string | undefined) ?? "http:
   Its address rotates about hourly, watchdog updates it.
 */
 const EMERGENCY_BASE =
-  "https://jdtjm-2a04-4e41-24-2574--8c08-a574.run.pinggy-free.link";
+  "https://oiyvd-2a04-4e41-2c-2ceb--ea53-2ceb.run.pinggy-free.link";
 const BASES = [BASE, EMERGENCY_BASE];
 let workingBase = BASES[0] as string;
 
