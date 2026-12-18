@@ -3,7 +3,7 @@
 // purpose for a local demo with no node, and it says so in the log.
 //
 // Hosted demo wiring, all from the environment:
-// - PORT: the host sets it (Render does), default 8787 locally.
+// - PORT: the host may set it, default 8787 locally.
 // - RABA_ASSET_SYMBOL and RABA_ASSET_NOTE: what amounts are really
 //   paid in, shown on /info and /health. Default RUSD. The hosted
 //   demo bootstrap sets TUSD, Test Dollar, a self-issued test

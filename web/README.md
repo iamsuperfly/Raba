@@ -1,6 +1,6 @@
 # Raba web
 
-Scheduled payday on Fiber testnet. Live demo amounts in TUSD, Test Dollar, a self-issued test stablecoin, because the RUSD faucet is down. Not RUSD, not USDC, RUSD ready when it returns. React, Vite, TypeScript, Tailwind. Live app is static files on Vercel, no serverless functions, calling the service on Render.
+Scheduled payday on Fiber testnet. Live demo amounts in TUSD, Test Dollar, a self-issued test stablecoin, because the RUSD faucet is down. Not RUSD, not USDC, RUSD ready when it returns. React, Vite, TypeScript, Tailwind. Live app is static files on Vercel, no serverless functions, calling the service at https://sunny-elm-18c53061.tunnl.gg .
 
 Run it:
 

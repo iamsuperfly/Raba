@@ -1,11 +1,14 @@
-# Raba hosted demo on Render, free tier only.
+# Alternate deploy option only: Raba container on Render.
+# This is not the live route. The live service runs under a
+# supervisor behind https://sunny-elm-18c53061.tunnl.gg .
 # One Docker web service: the container runs the Raba service (the
 # only public port), a payer Fiber node and a receiver Fiber node on
 # localhost, and serves the built web app beside the API.
 # The demo pays TUSD, Test Dollar, a self-issued xUDT test
 # stablecoin, because the RUSD faucet is down. Not RUSD, not USDC.
-# Secrets are names only in this file. Their values are set on Render
-# by hand and never enter the repo or the image.
+# Secrets are names only in this file. If this alternate route is
+# used, their values are set on the host by hand and never enter
+# the repo or the image.
 services:
   - type: web
     name: raba
@@ -15,7 +18,7 @@ services:
     healthCheckPath: /health
     autoDeploy: false
     envVars:
-      # Secrets, set on Render only. Testnet keys for the two demo
+      # Secrets, set on the host only. Testnet keys for the two demo
       # nodes, and the password fnn uses to encrypt its key files.
       - key: RABA_PAYER_CKB_KEY
         sync: false
@@ -30,7 +33,7 @@ services:
       - key: RABA_DEMO_ASSET
         value: TUSD
       # Persistent state, service-only Supabase table raba_state.
-      # Values set on Render only, never in this file.
+      # Values set on the host only, never in this file.
       - key: RABA_SUPABASE_URL
         sync: false
       - key: RABA_SUPABASE_SERVICE_ROLE_KEY

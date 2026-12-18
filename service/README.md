@@ -8,6 +8,10 @@ pays TUSD, Test Dollar, a self-issued test stablecoin deployed following
 organiser guidance because the RUSD faucet is down. It is not RUSD and not
 USDC. Raba is RUSD ready when the faucet returns: the asset is config.
 Money is never a floating point number anywhere in this service.
+The live service address is https://sunny-elm-18c53061.tunnl.gg ,
+reached through a fixed tunnel to the supervised service and Fiber
+nodes. The tunnel reconnects periodically at the same address, and a
+watchdog restarts the set after a machine replacement.
 
 ## How to run
 

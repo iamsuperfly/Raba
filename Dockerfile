@@ -65,7 +65,7 @@ COPY --from=web-build /build/web/dist web/dist
 # rebuilds the demo from the faucets each time.
 RUN mkdir -p /app/data && chown -R node:node /app
 USER node
-# Render sets PORT. 10000 is its usual default, only a fallback here.
+# The host may set PORT. 10000 is only a fallback here.
 ENV PORT=10000
 EXPOSE 10000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \

@@ -175,13 +175,17 @@ The app talks to the service at `VITE_RABA_API_URL`, default
 The live app at https://raba-payday.vercel.app is a static site on
 Vercel: plain built files, no serverless functions, so it uses no
 Vercel server CPU. It calls the Raba service at
-https://raba-f3zj.onrender.com . That service runs on one free Render
-Docker web service: the Raba service on the public port, plus a payer
-Fiber node and a receiver (demo crew) Fiber node on localhost inside
-the same container. The blueprint is `render.yaml`, the image is the
-root `Dockerfile`, and `service/scripts/bootstrap.mjs` starts and
-supervises the three processes. A keep-alive ping hits the Render
-health page every 10 minutes so the free service stays awake.
+https://sunny-elm-18c53061.tunnl.gg . That fixed address reaches the
+Raba service running under a supervisor on the build machine: the
+service itself, plus a payer Fiber node and a receiver (demo crew)
+Fiber node beside it. A watchdog checks the service and the fixed
+address every 15 minutes and restarts the set after a machine
+replacement, so the same address returns. The tunnel reconnects
+periodically, about every 24 hours or after idle time, and the
+supervisor reconnects it at the same address. The earlier free
+hosted service was suspended when its shared free hours ran out, so
+it is not the live route. `render.yaml` and the root `Dockerfile`
+remain an alternate deploy option only.
 
 The hosted demo pays TUSD, Test Dollar, on Fiber testnet, for real,
 over a real channel between the two nodes. TUSD is a self-issued
@@ -237,9 +241,11 @@ already answers:
    to run, or counting down to the next due time after a run.
    However long it waits, only one demo payday is ever due.
 
-Free hosting spins down when idle and its filesystem is ephemeral,
-so a cold wake takes a few minutes to fund and open the channel, and
-`/health` says bootstrapping until it is ready. Service state itself is
+After a restart, funding checks and opening the channel can take a
+few minutes, and `/health` says bootstrapping until it is ready. The
+site shows the demo getting ready during that window and refuses a
+manual run until payments can land, so nobody is left waiting on a
+half ready demo. Service state itself is
 persistent: groups, payslips, top-up records and the spent ledger live
 in a service-only Supabase table (`raba_state`) when
 `RABA_SUPABASE_URL` and `RABA_SUPABASE_SERVICE_ROLE_KEY` are set on the
@@ -247,7 +253,7 @@ host, so redeploys do not erase them. The demo group is seeded only
 when absent.
 Testnet funds locked in a channel from a wiped boot cannot be
 recovered without its state, the faucets refill the demo. That is
-fine for testnet, and it is the main limit of the free tier setup.
+fine for testnet, and it is the main limit of this demo setup.
 
 Persistent state setup: run `supabase/schema.sql` once in the Supabase
 SQL editor (or the management API) for the project that will hold Raba
@@ -260,13 +266,16 @@ pending, and never crashes or hangs the service: health and reads
 answer without waiting on storage. Wallet TUSD balance is not stored there as
 truth, it is read live from CKB testnet on every wallet request.
 
-To deploy: create the service from `render.yaml` on Render, set the
-three secret environment variables named above on Render, and deploy.
-Everything else is already in the blueprint. The TUSD type script
-is derived at boot, so it never needs to be configured by hand. Auto
-deploy is off, so a push never restarts the demo by surprise. The web
-app deploys as static files on Vercel from `vercel.json`, pointing at
-the Render service, with no serverless functions.
+To deploy the live shape: run the service and both Fiber nodes under
+a supervisor on one machine, set the secret environment variables
+named above on that machine only, and publish the service port at a
+fixed tunnel address. Add a watchdog that restarts the whole set when
+health fails or the machine is replaced, so the same address returns.
+The TUSD type script is derived at boot, so it never needs to be
+configured by hand. The web app deploys as static files on Vercel
+from `vercel.json`, pointing at the fixed service address, with no
+serverless functions and no Vercel server CPU. `render.yaml` is kept
+only as an alternate container deploy option, not the live route.
 
 ## Rules in plain words
 

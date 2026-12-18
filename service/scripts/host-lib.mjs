@@ -237,9 +237,9 @@ export function ckbTestnetAddress(lockScript) {
 // changes the hosted demo needs and no others:
 // - P2P and RPC listen on 127.0.0.1 only. RPC can move money and is
 //   never exposed. P2P stays internal because the demo channel is
-//   between the two nodes in this same container.
-// - CKB RPC points at the public testnet endpoint directly. Render
-//   has direct internet, so no local forwarder is needed here.
+//   between the two nodes on this same machine.
+// - CKB RPC points at the public testnet endpoint, through a
+//   local forwarder only where the machine network needs one.
 // - The demo asset (TUSD by default, cWBTC as fallback) is added to
 //   the UDT whitelist beside RUSD, with its cell dep.
 //   auto_accept_amount matches the 10,000 unit demo channel
