@@ -10,6 +10,9 @@ import { DomainError } from "./types.ts";
 
 export interface Treasury {
   send(address: string, amountBaseUnits: bigint, description: string): Promise<{ txHash: string }>;
+  // One transaction, many outputs: a whole payday lands together
+  // instead of one waited transaction per person.
+  sendMany?(payments: { address: string; amountBaseUnits: bigint }[], description: string): Promise<{ txHash: string }>;
   // Live in your wallet TUSD balance for an address, read from xUDT cells.
   balanceOf(address: string): Promise<bigint>;
 }
@@ -123,6 +126,40 @@ export class CkbTreasury implements Treasury {
     this.queue = next.catch(() => undefined);
     return next;
   }
+
+  async sendMany(
+    payments: { address: string; amountBaseUnits: bigint }[],
+    _description: string,
+  ): Promise<{ txHash: string }> {
+    const work = async () => {
+      const typeScript = await this.typeScript();
+      const total = payments.reduce((sum, p) => sum + p.amountBaseUnits, 0n);
+      await this.mintIfLow(typeScript, total);
+      const outputs = [];
+      const outputsData = [];
+      for (const payment of payments) {
+        let recipientLock: ccc.Script;
+        try {
+          recipientLock = (await ccc.Address.fromString(payment.address, this.client)).script;
+        } catch {
+          throw new DomainError("That wallet address does not look right for this test version.", 400);
+        }
+        outputs.push({ lock: recipientLock, type: typeScript });
+        outputsData.push(ccc.numLeToBytes(payment.amountBaseUnits, 16));
+      }
+      const tx = ccc.Transaction.from({ outputs, outputsData });
+      await tx.addCellDepsOfKnownScripts(this.client, ccc.KnownScript.XUdt);
+      await tx.completeInputsByUdt(this.signer, typeScript);
+      await tx.completeInputsByCapacity(this.signer);
+      await tx.completeFeeBy(this.signer, 1000);
+      const txHash = await this.signer.sendTransaction(tx);
+      await this.client.waitTransaction(txHash);
+      return { txHash };
+    };
+    const next = this.queue.then(work, work);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
 }
 
 export class FakeTreasury implements Treasury {
@@ -135,6 +172,14 @@ export class FakeTreasury implements Treasury {
   async send(address: string, amountBaseUnits: bigint, description: string) {
     this.sends.push({ address, amountBaseUnits, description });
     this.balances.set(address, (this.balances.get(address) ?? 0n) + amountBaseUnits);
+    this.counter += 1;
+    return { txHash: "0x" + this.counter.toString(16).padStart(64, "0") };
+  }
+  async sendMany(payments: { address: string; amountBaseUnits: bigint }[], description: string) {
+    for (const payment of payments) {
+      this.sends.push({ address: payment.address, amountBaseUnits: payment.amountBaseUnits, description });
+      this.balances.set(payment.address, (this.balances.get(payment.address) ?? 0n) + payment.amountBaseUnits);
+    }
     this.counter += 1;
     return { txHash: "0x" + this.counter.toString(16).padStart(64, "0") };
   }

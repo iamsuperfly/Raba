@@ -1262,6 +1262,39 @@ export class RabaService {
 
       let paidCount = 0;
       let heldCount = 0;
+      // Wallet groups: whole payday in ONE treasury transaction,
+      // every person (and a wallet runner tip) as outputs, so all
+      // land together. Before, each person waited a full on-chain
+      // confirmation in a serial queue, about a minute apart.
+      // Counter and held payslips already saved above, so exactly
+      // once holds even if this batch fails: shares stay held.
+      let batchHash: string | undefined;
+      let batchFailed: string | undefined;
+      let batchIncludesTip = false;
+      const batchEligible =
+        !this.isDemoGroup(group) && !insufficient && group.walletOwned &&
+        this.treasury?.sendMany &&
+        group.people.every((person) => person.ckbAddress?.startsWith("ckt1"));
+      if (batchEligible) {
+        const payments = group.people.map((person) => ({
+          address: person.ckbAddress as string,
+          amountBaseUnits: person.amountBaseUnits,
+        }));
+        if (tipSlip && runnerAddress.startsWith("ckt1")) {
+          payments.push({ address: runnerAddress, amountBaseUnits: group.runnerTipBaseUnits });
+          batchIncludesTip = true;
+        }
+        try {
+          const sent = await (this.treasury as Treasury).sendMany!(
+            payments,
+            `Raba payday, ${group.name}, period ${period + 1}`,
+          );
+          batchHash = sent.txHash;
+        } catch (error) {
+          batchFailed = error instanceof Error ? error.message : "The payday payment could not be sent.";
+          batchIncludesTip = false;
+        }
+      }
       // People are paid in stored order, one at a time, over the
       // one demo channel for the demo group. Payslip order never
       // changes.
@@ -1270,7 +1303,11 @@ export class RabaService {
         slip.attempts += 1;
         const result = insufficient
           ? { ok: false as const, reason: "The group balance does not cover this payday yet. This share is waiting safely. The owner adds money, then waiting money is sent oldest first. Raba never takes money from your wallet by itself." }
-          : await this.payout(group, slip, { nodePubkey: person.payeeNodePubkey, ckbAddress: person.ckbAddress, invoice: person.invoice }, `Raba payday, ${group.name}, period ${period + 1}`, `${group.id}:${period}:${person.id}`);
+          : batchHash
+            ? { ok: true as const, paymentHash: batchHash, feeBaseUnits: 0n }
+            : batchFailed
+              ? { ok: false as const, reason: batchFailed }
+              : await this.payout(group, slip, { nodePubkey: person.payeeNodePubkey, ckbAddress: person.ckbAddress, invoice: person.invoice }, `Raba payday, ${group.name}, period ${period + 1}`, `${group.id}:${period}:${person.id}`);
         slip.timestamp = this.clock();
         if (result.ok) {
           paidCount += 1;
@@ -1309,9 +1346,10 @@ export class RabaService {
           await payPerson(index, person);
         }
       } else {
-        for (const [index, person] of group.people.entries()) {
-          await payPerson(index, person);
-        }
+        // Wallet groups pay in parallel (batch above already landed
+        // together; rail payments have no shared channel here).
+        // Payslip order is stored order, never completion order.
+        await Promise.all(group.people.map((person, index) => payPerson(index, person)));
       }
 
       // Payday tip last. A wallet runner is paid test money to their
@@ -1322,7 +1360,9 @@ export class RabaService {
       let tipStatus: RunRecord["tipStatus"] = "none";
       if (tipSlip) {
         tipSlip.attempts += 1;
-        const tipResult = insufficient
+        const tipResult = batchIncludesTip && batchHash
+          ? { ok: true as const, paymentHash: batchHash, feeBaseUnits: 0n }
+          : insufficient
           ? { ok: false as const, reason: "The group balance does not cover this payday yet. This tip is waiting safely until the owner adds money." }
           : runnerAddress === SERVICE_RUNNER
             ? { ok: true as const, paymentHash: undefined, feeBaseUnits: 0n }
