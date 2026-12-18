@@ -2,6 +2,7 @@
 
 Built by Superfly. Code: https://github.com/iamsuperfly/Raba
 Live app: https://raba-payday.vercel.app
+Demo video: https://youtu.be/WUTx-2KbvWQ
 
 Payday that runs itself. An employer puts a group and their amounts in once,
 funds it, and payday runs automatically when it lands. Everyone is paid
@@ -23,6 +24,14 @@ Run payday. Your own group can also stop after a set number of paydays:
 set Stop after when you create it, see the end date, and after the last
 payday the group is Finished, auto-pay stops, manual run is refused, and
 spare money left can be taken out.
+
+## Demo video
+
+Watch the demo: https://youtu.be/WUTx-2KbvWQ
+
+It shows the live Demo Crew payday, creating the RABA EMPLOYEES SALARY
+group, funding it, everyone paid together, the employer panel, and the
+PAID receipts.
 
 ## The two minute judge path
 
