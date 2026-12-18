@@ -8,10 +8,12 @@ pays TUSD, Test Dollar, a self-issued test stablecoin deployed following
 organiser guidance because the RUSD faucet is down. It is not RUSD and not
 USDC. Raba is RUSD ready when the faucet returns: the asset is config.
 Money is never a floating point number anywhere in this service.
-The live service address is https://sunny-elm-18c53061.tunnl.gg ,
-reached through a fixed tunnel to the supervised service and Fiber
-nodes. The tunnel reconnects periodically at the same address, and a
-watchdog restarts the set after a machine replacement. Retries wait at least 5 minutes after repeated immediate tunnel closes. Browser calls use an emergency address with skip headers because the fixed tunnel redirects browser preflight checks, and the watchdog updates that emergency address when it rotates. Wallet payday pays everyone together in one transaction.
+The live service address is https://regcmnrlrohjnwquatgd.supabase.co/functions/v1/raba-api ,
+a fixed Supabase function that forwards to the supervised service and Fiber
+nodes behind their current tunnel address. The supervisor updates the
+backend row when the tunnel address rotates, so the public address never
+changes and rotation needs no site rebuild or repository push. A watchdog
+restarts the set after a machine replacement. Wallet payday pays everyone together in one transaction.
 
 ## How to run
 

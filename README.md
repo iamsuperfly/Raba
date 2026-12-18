@@ -175,20 +175,16 @@ The app talks to the service at `VITE_RABA_API_URL`, default
 The live app at https://raba-payday.vercel.app is a static site on
 Vercel: plain built files, no serverless functions, so it uses no
 Vercel server CPU. It calls the Raba service at
-https://sunny-elm-18c53061.tunnl.gg . That fixed address reaches the
+https://regcmnrlrohjnwquatgd.supabase.co/functions/v1/raba-api . That fixed address forwards to the
 Raba service running under a supervisor on the build machine: the
 service itself, plus a payer Fiber node and a receiver (demo crew)
-Fiber node beside it. A watchdog checks the service and the fixed
-address every 15 minutes and restarts the set after a machine
-replacement, so the same address returns. The tunnel reconnects
-periodically, about every 24 hours or after idle time, and the
-supervisor reconnects it at the same address, waiting at least
-5 minutes between retries after repeated immediate closes so fast
-retries never trigger a temporary tunnel block. On 18 Dec 2026 fast retries tripped that block once; slow
-retries are now the rule. Browser calls use an emergency address with
-skip headers because the fixed tunnel redirects browser preflight
-checks. A watchdog checks every 15 minutes and updates the emergency
-address when it rotates, so the demo stays reachable in every browser.
+Fiber node beside it. A watchdog checks the service every 5 minutes and restarts the set after
+a machine replacement. The tunnel address behind the fixed public
+address can rotate: the supervisor writes the current backend address
+into a service-only table and the fixed function forwards there, so
+rotation needs no site rebuild and no repository push. Browser
+preflight is answered at the fixed address, so tunnel warning pages
+never block browser calls.
 The earlier free
 hosted service was suspended when its shared free hours ran out, so
 it is not the live route. `render.yaml` and the root `Dockerfile`

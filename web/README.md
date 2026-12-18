@@ -1,6 +1,6 @@
 # Raba web
 
-Scheduled payday on Fiber testnet. Live demo amounts in TUSD, Test Dollar, a self-issued test stablecoin, because the RUSD faucet is down. Not RUSD, not USDC, RUSD ready when it returns. React, Vite, TypeScript, Tailwind. Live app is static files on Vercel, no serverless functions, calling the service at https://sunny-elm-18c53061.tunnl.gg . Browser calls use an emergency address with skip headers because the fixed tunnel redirects browser preflight checks, and a watchdog updates that emergency address when it rotates.
+Scheduled payday on Fiber testnet. Live demo amounts in TUSD, Test Dollar, a self-issued test stablecoin, because the RUSD faucet is down. Not RUSD, not USDC, RUSD ready when it returns. React, Vite, TypeScript, Tailwind. Live app is static files on Vercel, no serverless functions, calling the service at https://regcmnrlrohjnwquatgd.supabase.co/functions/v1/raba-api . That fixed Supabase address forwards to the service behind its current tunnel address, and the supervisor updates the backend row when the tunnel rotates, so rotation needs no site rebuild or repository push.
 
 Run it:
 

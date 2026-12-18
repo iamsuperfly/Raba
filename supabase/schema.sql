@@ -32,3 +32,20 @@ grant all on public.raba_state to service_role;
 
 -- PostgREST picks up the new table.
 notify pgrst, 'reload schema';
+
+-- Current backend address for the fixed public proxy.
+-- supabase/functions/raba-api forwards site calls to this address.
+-- The supervisor updates the row when the tunnel address rotates,
+-- so the site keeps one fixed address and rotation needs no push.
+create table if not exists public.raba_backend (
+  id text primary key,
+  url text not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.raba_backend enable row level security;
+
+revoke all on public.raba_backend from anon, authenticated;
+grant all on public.raba_backend to service_role;
+
+notify pgrst, 'reload schema';

@@ -162,25 +162,18 @@ export class ApiError extends Error {
 
 import { ASSET } from "./lib";
 
-const BASE = (import.meta.env.VITE_RABA_API_URL as string | undefined) ?? "http://127.0.0.1:8787";
 /*
-  Fixed tunnl address first. It survives machine replacement: the
-  supervisor reconnects the same tunnel address, with slow retries
-  after repeated immediate closes so fast retries never trip a
-  temporary tunnel block.
-
-  Browser calls also need the emergency Pinggy address below.
-  Tunnl free tier redirects browser requests to a warning page.
-  The skip header fixes the real request, but a browser never
-  sends that header on its CORS preflight, and tunnl redirects
-  the preflight itself, so cross origin browser calls to tunnl
-  alone fail and the app fell back to offline demo data.
-  Pinggy passes preflights through, so browser calls land there.
-  Its address rotates about hourly, watchdog updates it.
+  One fixed public address forever. This Supabase function
+  forwards to the Raba service wherever its tunnel currently
+  points. The supervisor updates the backend row when the
+  tunnel address rotates, so rotation needs no site rebuild
+  and no repository push. Browser preflight is answered by
+  the fixed address itself, so tunnel warning pages never
+  block browser calls.
 */
-const EMERGENCY_BASE =
-  "https://oiyvd-2a04-4e41-2c-2ceb--ea53-2ceb.run.pinggy-free.link";
-const BASES = [BASE, EMERGENCY_BASE];
+const BASE =
+  "https://regcmnrlrohjnwquatgd.supabase.co/functions/v1/raba-api";
+const BASES = [BASE];
 let workingBase = BASES[0] as string;
 
 let demoMode = false;
