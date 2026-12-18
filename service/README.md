@@ -11,7 +11,7 @@ Money is never a floating point number anywhere in this service.
 The live service address is https://sunny-elm-18c53061.tunnl.gg ,
 reached through a fixed tunnel to the supervised service and Fiber
 nodes. The tunnel reconnects periodically at the same address, and a
-watchdog restarts the set after a machine replacement.
+watchdog restarts the set after a machine replacement. Retries wait at least 5 minutes after repeated immediate tunnel closes. A temporary emergency tunnel address serves the same service while the fixed tunnel recovers from a temporary block on 18 Dec 2026.
 
 ## How to run
 

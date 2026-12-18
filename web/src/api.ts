@@ -163,6 +163,17 @@ export class ApiError extends Error {
 import { ASSET } from "./lib";
 
 const BASE = (import.meta.env.VITE_RABA_API_URL as string | undefined) ?? "http://127.0.0.1:8787";
+/*
+  Emergency second address for the same service. The fixed service
+  address is tried first. If its tunnel is down, the tunnel edge
+  answers 404 plain text and the request never reached Raba, so the
+  same request is tried at the emergency address. Once an address
+  answers, it is tried first next time. A plain refusal from Raba
+  itself is never retried at the other address.
+*/
+const FALLBACK_BASE = import.meta.env.VITE_RABA_API_FALLBACK_URL as string | undefined;
+const BASES = [...new Set([BASE, ...(FALLBACK_BASE ? [FALLBACK_BASE] : [])])];
+let workingBase = BASES[0] as string;
 
 let demoMode = false;
 const listeners = new Set<(demo: boolean) => void>();
@@ -199,21 +210,39 @@ const ERROR_CODES: Record<number, string> = {
   never be mistaken for an offline service.
 */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 90_000);
-  try {
-    res = await fetch(`${BASE}${path}`, {
-      ...init,
-      signal: ctrl.signal,
-      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    });
-  } catch {
-    throw new Error("__offline__");
-  } finally {
-    clearTimeout(timer);
+  const ordered = [workingBase, ...BASES.filter((b) => b !== workingBase)];
+  let res: Response | null = null;
+  let body: Record<string, unknown> = {};
+  for (let i = 0; i < ordered.length; i++) {
+    const base = ordered[i] as string;
+    const last = i === ordered.length - 1;
+    const ctrl = new AbortController();
+    // Reads fail over fast. Writes keep the long wait because a real
+    // payday run waits on Fiber payments.
+    const isRead = !init?.method || init.method === "GET";
+    const timer = setTimeout(() => ctrl.abort(), isRead && !last ? 12_000 : 90_000);
+    try {
+      res = await fetch(`${base}${path}`, {
+        ...init,
+        signal: ctrl.signal,
+        headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+      });
+    } catch {
+      if (last) throw new Error("__offline__");
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+    body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    // Tunnel edge down: plain 404, 502 or 503 with no Raba error body.
+    // The request never reached the service, so try the next address.
+    const tunnelDown =
+      [404, 502, 503].includes(res.status) && body.error === undefined;
+    if (tunnelDown && !last) continue;
+    workingBase = base;
+    break;
   }
-  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res) throw new Error("__offline__");
   if (!res.ok) {
     const raw = body.error;
     const message =
