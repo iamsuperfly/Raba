@@ -164,25 +164,13 @@ import { ASSET } from "./lib";
 
 const BASE = (import.meta.env.VITE_RABA_API_URL as string | undefined) ?? "http://127.0.0.1:8787";
 /*
-  Emergency second address for the same service. The fixed service
-  address is tried first. If its tunnel is down, the tunnel edge
-  answers 404 plain text and the request never reached Raba, so the
-  same request is tried at the emergency address. Once an address
-  answers, it is tried first next time. A plain refusal from Raba
-  itself is never retried at the other address.
+  One fixed service address. It survives machine replacement: the
+  supervisor reconnects the same tunnel address, with slow retries
+  after repeated immediate closes so fast retries never trip a
+  temporary tunnel block. No rotating fallback address is baked in,
+  so tunnel rotation never forces a site rebuild or repo push.
 */
-// Temporary emergency tunnel for the same service, 18 Dec 2026,
-// while the fixed tunnel recovers. Remove once fixed address is back.
-// Hardcoded first so a stale dashboard env value can never poison it;
-// the env value is still tried after it.
-const EMERGENCY_BASE =
-  "https://awjlx-2a04-4e41-c-43c0--fcff-43c0.run.pinggy-free.link";
-const FALLBACK_BASE = import.meta.env.VITE_RABA_API_FALLBACK_URL as
-  | string
-  | undefined;
-const BASES = [
-  ...new Set([BASE, EMERGENCY_BASE, ...(FALLBACK_BASE ? [FALLBACK_BASE] : [])]),
-];
+const BASES = [BASE];
 let workingBase = BASES[0] as string;
 
 let demoMode = false;
@@ -244,9 +232,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         signal: ctrl.signal,
         headers: {
           "Content-Type": "application/json",
-          // Emergency tunnel screening page is HTML 200 to browsers;
-          // this header skips it so API calls reach Raba as JSON.
-          "X-Pinggy-No-Screen": "1",
           ...(init?.headers ?? {}),
         },
       });

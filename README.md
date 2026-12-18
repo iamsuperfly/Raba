@@ -184,12 +184,9 @@ replacement, so the same address returns. The tunnel reconnects
 periodically, about every 24 hours or after idle time, and the
 supervisor reconnects it at the same address, waiting at least
 5 minutes between retries after repeated immediate closes so fast
-retries never trigger a temporary tunnel block. On 18 Dec 2026 the
-fixed tunnel dropped and fast retries tripped that block, so the
-site also carries a temporary emergency second address for the same
-service (`VITE_RABA_API_FALLBACK_URL`, a Pinggy tunnel) and tries it
-only when the fixed address answers like a dead tunnel. The fixed
-address stays primary and takes over again once it answers. The earlier free
+retries never trigger a temporary tunnel block. On 18 Dec 2026 fast retries tripped that block once; slow
+retries are now the rule, and the fixed address is the only address
+the site carries, so no rotating fallback ever forces a rebuild. The earlier free
 hosted service was suspended when its shared free hours ran out, so
 it is not the live route. `render.yaml` and the root `Dockerfile`
 remain an alternate deploy option only.
