@@ -206,7 +206,8 @@ async function send(
   response.writeHead(status, {
     "content-type": "application/json",
     "access-control-allow-origin": "*",
-    "access-control-allow-headers": "content-type, x-employer-address",
+    "access-control-allow-headers":
+      "content-type, x-employer-address, x-pinggy-no-screen",
     "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
   });
   response.end(text);

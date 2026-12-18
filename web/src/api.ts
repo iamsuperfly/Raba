@@ -176,7 +176,7 @@ const BASE = (import.meta.env.VITE_RABA_API_URL as string | undefined) ?? "http:
 // Hardcoded first so a stale dashboard env value can never poison it;
 // the env value is still tried after it.
 const EMERGENCY_BASE =
-  "https://ztcod-2606-54c1-1-9ba--2c7-12.run.pinggy-free.link";
+  "https://dkxhl-2606-54c1-1-230--170-13e.run.pinggy-free.link";
 const FALLBACK_BASE = import.meta.env.VITE_RABA_API_FALLBACK_URL as
   | string
   | undefined;
@@ -241,7 +241,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       res = await fetch(`${base}${path}`, {
         ...init,
         signal: ctrl.signal,
-        headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+        headers: {
+          "Content-Type": "application/json",
+          // Emergency tunnel screening page is HTML 200 to browsers;
+          // this header skips it so API calls reach Raba as JSON.
+          "X-Pinggy-No-Screen": "1",
+          ...(init?.headers ?? {}),
+        },
       });
     } catch {
       if (last) throw new Error("__offline__");
@@ -249,11 +255,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } finally {
       clearTimeout(timer);
     }
-    body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    // Tunnel edge down: plain 404, 502 or 503 with no Raba error body.
-    // The request never reached the service, so try the next address.
+    const rawText = await res.text().catch(() => "");
+    try {
+      body = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+    // Tunnel edge down: plain 404, 502 or 503 with no Raba error body,
+    // or a tunnel screening page answering HTML 200. The request never
+    // reached the service, so try the next address.
     const tunnelDown =
-      [404, 502, 503].includes(res.status) && body.error === undefined;
+      ([404, 502, 503].includes(res.status) && body.error === undefined) ||
+      (res.ok && Object.keys(body).length === 0);
     if (tunnelDown && !last) continue;
     workingBase = base;
     break;
@@ -842,7 +855,7 @@ interface ServiceWallet {
 }
 
 function mapWallet(w: ServiceWallet): WalletInfo {
-  const last = w.topUps[w.topUps.length - 1];
+  const last = (w.topUps ?? [])[(w.topUps ?? []).length - 1];
   return {
     address: w.address,
     balanceCents: baseUnitsToCents(w.balanceBaseUnits),
