@@ -106,7 +106,7 @@ export default function Home() {
               <span className="text-pine">runs itself.</span>
             </h1>
             <p className="mt-2.5 max-w-md text-[15px] leading-snug text-pine-ink/75 sm:text-base">
-              Add your group and amounts once, put money in, and payday pays everyone once, in order,
+              Add your group and amounts once, put money in, and payday pays everyone once, together,
               with a receipt. Try the demo: press Run payday and earn the tip.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
@@ -293,7 +293,7 @@ export default function Home() {
           {[
             ["1. Set the group", "Names, wallet addresses, amounts, and how often payday lands. Two minutes or two weeks, your call."],
             ["2. Put money in once", "Money for the next payday is set aside. Money that could not be sent stays safe. Only spare money can come back out."],
-            ["3. Payday runs itself", "Your group pays everyone once, in order, when the time lands. The demo waits for you to press Run payday. A second press is refused. Receipts prove the rest."],
+            ["3. Payday runs itself", "Your group pays everyone once, together, when the time lands. The demo waits for you to press Run payday. A second press is refused. Receipts prove the rest."],
           ].map(([title, body]) => (
             <article key={title} className="box">
               <h3 className="box-head text-pine-ink">{title}</h3>

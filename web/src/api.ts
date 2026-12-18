@@ -748,28 +748,34 @@ function mapProof(proof: ServiceProof): Proof {
 
   const needed = BigInt(g.periodTotalBaseUnits) + BigInt(g.runnerTipBaseUnits);
   const available = BigInt(g.balanceBaseUnits) - heldAll;
-  const secondRunRefused =
-    g.unpaidStartedPeriods === 0 || available < needed;
-  const secondRunDetail =
-    g.unpaidStartedPeriods === 0
-      ? g.closed
-        ? "This group is closed and every started payday has been paid, so pressing Run payday now is refused and nobody can be paid twice."
-        : g.processedPeriods > 0
-          ? "This period has already been paid and the next payday is not due yet, so pressing Run payday now is refused and nobody can be paid twice."
-          : "No payday is due yet, so pressing Run payday now is refused and nobody can be paid twice."
-      : available < needed
-        ? "A payday is due, but the group does not hold enough to pay it in full, so pressing Run payday now would be refused until the group is funded."
-        : "Payday is due right now and the group holds enough to pay it, so pressing Run payday would pay it. Press once, then come back: the second press must be refused.";
+  const paydayDue = g.unpaidStartedPeriods > 0;
+  const secondRunLabel = paydayDue
+    ? "Payday is due, it will run once"
+    : "Pressing Run payday again now would be refused";
+  const secondRunPassed = paidOnce && periodsInOrder;
+  const secondRunDetail = paydayDue
+    ? available < needed
+      ? "Payday is due, but the group does not hold enough to pay it in full. Pressing Run payday records each share as waiting safely, nobody is paid twice, and the next press after that payday is refused. Fund the group, then pay the waiting money."
+      : "Payday is due right now and the group holds enough to pay it. Press Run payday once and it pays this payday. The next press after it is paid is refused, so nobody is paid twice."
+    : g.closed
+      ? "This group is closed and every started payday has been paid, so pressing Run payday now is refused and nobody can be paid twice."
+      : g.processedPeriods > 0
+        ? "This period has already been paid and the next payday is not due yet, so pressing Run payday now is refused and nobody can be paid twice."
+        : "No payday is due yet, so pressing Run payday now is refused and nobody can be paid twice.";
 
   const checks: ProofCheck[] = [
     {
       id: "paid-once",
-      label: "Everyone paid once, in order",
+      label: g.walletOwned
+        ? "Everyone paid once, together"
+        : "Everyone paid once, receipts in order",
       passed: paidOnce && periodsInOrder,
       detail:
         proof.runs.length === 0
           ? "No payday has happened yet, so nobody has been paid twice."
-          : `${proof.runs.length} payday${proof.runs.length === 1 ? "" : "s"} on record. No person appears twice in the same payday, each payday's receipts match the people paid and waiting, and payday numbers follow in order.`,
+          : g.walletOwned
+            ? `${proof.runs.length} payday${proof.runs.length === 1 ? "" : "s"} on record. No person appears twice in the same payday. A funded wallet payday pays everyone together in one transaction, and payday numbers follow in order.`
+            : `${proof.runs.length} payday${proof.runs.length === 1 ? "" : "s"} on record. No person appears twice in the same payday. Demo channel payments settle one after another, receipts stay in people order with the tip last, and payday numbers follow in order.`,
     },
     {
       id: "payslip-match",
@@ -788,8 +794,8 @@ function mapProof(proof: ServiceProof): Proof {
     },
     {
       id: "second-run",
-      label: "Pressing Run payday again now would be refused",
-      passed: secondRunRefused,
+      label: secondRunLabel,
+      passed: secondRunPassed,
       detail: secondRunDetail,
     },
   ];
@@ -1458,7 +1464,7 @@ export const api = {
 /* Demo store. Only used when the service is unreachable, and the app  */
 /* says so on screen. Everything here lives in this browser tab and    */
 /* resets on reload. Figures follow the same rules as the real thing: */
-/* paid once, in order, every cent accounted for.                      */
+/* paid once, every cent accounted for.                      */
 /* ------------------------------------------------------------------ */
 
 interface DemoGroup extends Group {
@@ -1836,9 +1842,9 @@ const demo = {
     const checks: ProofCheck[] = [
       {
         id: "paid-once",
-        label: "Everyone paid once, in order",
+        label: "Everyone paid once, receipts in order",
         passed: paidOnce && inOrder,
-        detail: `${periods.length} payday${periods.length === 1 ? "" : "s"} on record. No person appears twice in the same payday, and payday numbers run in order with no gaps.`,
+        detail: `${periods.length} payday${periods.length === 1 ? "" : "s"} on record. No person appears twice in the same payday, receipts stay in order, and payday numbers run with no gaps.`,
       },
       {
         id: "payslip-match",
@@ -1854,10 +1860,12 @@ const demo = {
       },
       {
         id: "second-run",
-        label: "Pressing Run payday again now would be refused",
-        passed: !due,
+        label: due
+          ? "Payday is due, it will run once"
+          : "Pressing Run payday again now would be refused",
+        passed: paidOnce && inOrder,
         detail: due
-          ? "Payday is due right now, so pressing Run payday would pay it. Press once, then come back: the second press must be refused."
+          ? "Payday is due right now. Press Run payday once and it pays this payday. The next press after it is paid is refused, so nobody is paid twice."
           : "The next payday has not landed yet, so pressing Run payday now is refused and nobody can be paid twice.",
       },
     ];

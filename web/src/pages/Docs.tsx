@@ -122,10 +122,10 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
       <>
         <p>The Receipts page checks the payment records again every time it loads:</p>
         <ul>
-          <li>Everyone was paid once per payday, and paydays follow in order.</li>
+          <li>Everyone was paid once per payday. Wallet groups pay together, demo receipts stay in order, and paydays follow in order.</li>
           <li>Every receipt matches a payment amount. Paid receipts also match their payment record.</li>
           <li>Money put in matches money paid out, money waiting, payday tips, money left, and money set aside for the next payday.</li>
-          <li>Pressing Run payday again now would be refused when nothing new is due.</li>
+          <li>A due payday runs once. Pressing Run payday again after it is paid, or when nothing new is due, is refused.</li>
         </ul>
         <p>
           It also shows who pressed Run payday, marked Raba auto-pay or someone else, and every
